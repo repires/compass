@@ -262,6 +262,16 @@ impl EngineState {
         );
     }
 
+    /// Replaces the external search providers and the bus connection they
+    /// are queried on, for tests.
+    pub fn set_search_providers(
+        &mut self,
+        providers: Vec<compass_search_provider::ProviderInfo>,
+        connection: zbus::Connection,
+    ) {
+        self.search.providers = search::ProviderSearch::for_tests(providers, connection);
+    }
+
     /// Takes the installed extensions again after an extension directory
     /// changed, as the registry's debounced `requestScan` does.
     pub fn rescan_extensions(&mut self) {
@@ -505,7 +515,10 @@ pub async fn handle(state: &Arc<RwLock<EngineState>>, request: Request) -> Respo
         | Request::RootItemEdit { .. }
         | Request::SearchFiles { .. }
         | Request::OpenFile { .. }
-        | Request::CatalogGeneration) => search::handle(state, request).await,
+        | Request::CatalogGeneration
+        | Request::ListSearchProviders
+        | Request::SearchProviders { .. }
+        | Request::ActivateSearchProviderResult { .. }) => search::handle(state, request).await,
         request @ (Request::ClipboardHistory { .. }
         | Request::ClipboardHistoryOfKind { .. }
         | Request::ClipboardDetail { .. }

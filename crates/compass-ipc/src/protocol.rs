@@ -111,8 +111,12 @@ use serde::{Deserialize, Serialize};
 /// run a command asks first, and "Always Allow" is remembered per command
 /// ([`Request::LinkCommandGrant`], [`Response::LinkCommandGrant`]); version 28,
 /// the browser host's tab relay ([`Request::BrowserTabs`],
-/// [`Request::BrowserFocusWait`], [`Response::BrowserFocus`]).
-pub const PROTOCOL_VERSION: u16 = 28;
+/// [`Request::BrowserFocusWait`], [`Response::BrowserFocus`]); version 29,
+/// other applications' `SearchProvider2` results: listing and searching them
+/// ([`Request::ListSearchProviders`], [`Request::SearchProviders`],
+/// [`Response::SearchProviders`], [`Response::SearchProviderResults`]) and
+/// activating one ([`Request::ActivateSearchProviderResult`]).
+pub const PROTOCOL_VERSION: u16 = 29;
 
 /// How long the engine holds an [`Request::ExtensionView`] open waiting for a
 /// change before it answers with the version it has.
@@ -1138,6 +1142,28 @@ pub enum Request {
         /// The browser id this host serves.
         browser_id: String,
     },
+    /// Lists the applications that offer `SearchProvider2` results on this
+    /// machine. Answered with [`Response::SearchProviders`]. (v29.)
+    ListSearchProviders,
+    /// Runs `query` against the enabled search providers and answers with
+    /// their results in [`Response::SearchProviderResults`], one group per
+    /// provider, in provider order and each provider's own result order. A
+    /// provider that does not answer is left out. (v29.)
+    SearchProviders {
+        /// Raw search text, split into the terms a provider receives.
+        query: String,
+    },
+    /// Asks the provider named by `provider_id` to open one of its results,
+    /// `result_id` as it appeared in [`Response::SearchProviderResults`].
+    /// Answered with [`Response::Ack`]. (v29.)
+    ActivateSearchProviderResult {
+        /// [`SearchProviderSummary::id`] the result came from.
+        provider_id: String,
+        /// [`SearchProviderResult::id`].
+        result_id: String,
+        /// Search terms to pass with the activation.
+        terms: Vec<String>,
+    },
 }
 
 /// One tab a browser host reports to the engine.
@@ -1700,6 +1726,53 @@ pub enum Response {
         /// The tab to focus, when there is one.
         tab_id: Option<i64>,
     },
+    /// Answer to [`Request::ListSearchProviders`]. (v29.)
+    SearchProviders {
+        /// The discovered providers, sorted by id.
+        providers: Vec<SearchProviderSummary>,
+    },
+    /// Answer to [`Request::SearchProviders`]: one entry per provider that
+    /// answered with something, in the order they were queried. (v29.)
+    SearchProviderResults {
+        /// The provider groups, each non-empty.
+        groups: Vec<SearchProviderGroup>,
+    },
+}
+
+/// One provider a [`Request::ListSearchProviders`] reports. (v29.)
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SearchProviderSummary {
+    /// Stable provider id: the `.search-provider.ini` file name without its
+    /// suffix.
+    pub id: String,
+    /// Human-readable name, the desktop id when the provider declares one.
+    pub name: String,
+    /// The application's desktop file id, when the provider declares one.
+    pub desktop_id: Option<String>,
+}
+
+/// One provider's results in [`Response::SearchProviderResults`]. (v29.)
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SearchProviderGroup {
+    /// [`SearchProviderSummary::id`] this group came from.
+    pub provider_id: String,
+    /// Human-readable name for the group heading.
+    pub provider_name: String,
+    /// Results in the provider's own order.
+    pub results: Vec<SearchProviderResult>,
+}
+
+/// One provider result as the launcher needs it. Provider results are not
+/// scored: they belong in a separate section, in the order given. (v29.)
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SearchProviderResult {
+    /// Provider-local result id, passed back to
+    /// [`Request::ActivateSearchProviderResult`].
+    pub id: String,
+    /// Primary line of the row.
+    pub name: String,
+    /// Secondary line, when the provider sent one.
+    pub description: Option<String>,
 }
 
 /// The launcher hotkey's state with the desktop, in a

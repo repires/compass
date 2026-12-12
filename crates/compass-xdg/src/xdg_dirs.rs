@@ -88,6 +88,37 @@ pub fn home_dir() -> Option<PathBuf> {
     dirs::home_dir()
 }
 
+/// The XDG data roots in precedence order: `$XDG_DATA_HOME`, then each entry of
+/// `$XDG_DATA_DIRS`, then — inside a Flatpak only — [`sandbox_data_roots`].
+///
+/// These are the roots themselves rather than a directory inside them; a
+/// caller appends its own subdirectory (`applications`, `icons`,
+/// `gnome-shell/search-providers`). Duplicates are removed, keeping the first
+/// occurrence, so every caller sees the same order.
+#[must_use]
+pub fn data_roots() -> Vec<PathBuf> {
+    unique_roots(data_home(), data_dirs(), sandbox_data_roots())
+}
+
+/// [`data_roots`] from explicit inputs, so the order is testable without the
+/// process environment.
+fn unique_roots(
+    data_home: Option<PathBuf>,
+    data_dirs: Vec<PathBuf>,
+    sandbox_roots: Vec<PathBuf>,
+) -> Vec<PathBuf> {
+    let mut roots = Vec::new();
+    if let Some(home) = data_home {
+        roots.push(home);
+    }
+    roots.extend(data_dirs);
+    roots.extend(sandbox_roots);
+
+    let mut seen = std::collections::HashSet::new();
+    roots.retain(|root| seen.insert(root.clone()));
+    roots
+}
+
 /// Joins `leaf` onto every root, in order, dropping duplicates and keeping the first occurrence.
 fn dirs_for(
     data_home: Option<PathBuf>,
@@ -95,21 +126,10 @@ fn dirs_for(
     sandbox_roots: Vec<PathBuf>,
     leaf: &str,
 ) -> Vec<PathBuf> {
-    let mut dirs: Vec<PathBuf> = Vec::new();
-
-    if let Some(home) = data_home {
-        dirs.push(home.join(leaf));
-    }
-    for dir in data_dirs {
-        dirs.push(dir.join(leaf));
-    }
-    for root in sandbox_roots {
-        dirs.push(root.join(leaf));
-    }
-
-    let mut seen = std::collections::HashSet::new();
-    dirs.retain(|dir| seen.insert(dir.clone()));
-    dirs
+    unique_roots(data_home, data_dirs, sandbox_roots)
+        .into_iter()
+        .map(|root| root.join(leaf))
+        .collect()
 }
 
 /// `/usr/local/share:/usr/share`, the specified fallback for an unset `$XDG_DATA_DIRS`.
@@ -212,6 +232,26 @@ mod tests {
     // The public lookups read the process environment, and this crate forbids `unsafe_code`, so
     // a test cannot set an environment variable to drive them. Everything below therefore
     // exercises the pure inner functions, which is why they take their inputs explicitly.
+
+    #[test]
+    fn data_roots_keep_precedence_and_drop_duplicates() {
+        let roots = unique_roots(
+            Some(PathBuf::from("/home/me/.local/share")),
+            vec![
+                PathBuf::from("/usr/share"),
+                PathBuf::from("/home/me/.local/share"),
+            ],
+            vec![PathBuf::from("/run/host/usr/share")],
+        );
+        assert_eq!(
+            roots,
+            [
+                PathBuf::from("/home/me/.local/share"),
+                PathBuf::from("/usr/share"),
+                PathBuf::from("/run/host/usr/share"),
+            ]
+        );
+    }
 
     #[test]
     fn outside_a_flatpak_nothing_extra_is_searched() {

@@ -509,6 +509,23 @@ fn all_requests() -> Vec<Request> {
         Request::BrowserFocusWait {
             browser_id: "org.mozilla.firefox".into(),
         },
+        Request::ListSearchProviders,
+        Request::SearchProviders {
+            query: "quarterly report é 🚀".into(),
+        },
+        Request::SearchProviders {
+            query: String::new(),
+        },
+        Request::ActivateSearchProviderResult {
+            provider_id: "org.tunaos.letters".into(),
+            result_id: "doc-1".into(),
+            terms: vec!["quarterly".into(), "report".into()],
+        },
+        Request::ActivateSearchProviderResult {
+            provider_id: String::new(),
+            result_id: String::new(),
+            terms: vec![],
+        },
     ]
 }
 
@@ -1135,6 +1152,26 @@ fn all_responses() -> Vec<Response> {
         }),
         Response::BrowserFocus { tab_id: Some(7) },
         Response::BrowserFocus { tab_id: None },
+        Response::SearchProviders {
+            providers: vec![compass_ipc::SearchProviderSummary {
+                id: "org.tunaos.letters".into(),
+                name: "Letters".into(),
+                desktop_id: Some("org.tunaos.letters.desktop".into()),
+            }],
+        },
+        Response::SearchProviders { providers: vec![] },
+        Response::SearchProviderResults {
+            groups: vec![compass_ipc::SearchProviderGroup {
+                provider_id: "org.tunaos.letters".into(),
+                provider_name: "Letters".into(),
+                results: vec![compass_ipc::SearchProviderResult {
+                    id: "doc-1".into(),
+                    name: "Quarterly report é 🚀".into(),
+                    description: Some("~/Documents/report.odt".into()),
+                }],
+            }],
+        },
+        Response::SearchProviderResults { groups: vec![] },
     ]
 }
 
@@ -1271,6 +1308,9 @@ fn request_variants_are_exhaustive() {
             | Request::ClipboardStatus
             | Request::BrowserTabs { .. }
             | Request::BrowserFocusWait { .. }
+            | Request::ListSearchProviders
+            | Request::SearchProviders { .. }
+            | Request::ActivateSearchProviderResult { .. }
             | Request::WindowOutcome(_) => {}
         }
     }
@@ -1343,6 +1383,8 @@ fn response_variants_are_exhaustive() {
             | Response::LoginStart { .. }
             | Response::ClipboardStatus(_)
             | Response::BrowserFocus { .. }
+            | Response::SearchProviders { .. }
+            | Response::SearchProviderResults { .. }
             | Response::Window(_) => {}
         }
     }

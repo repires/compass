@@ -5,14 +5,231 @@
 //! ranks against both, and a launch or a rescan changes them under the same
 //! write lock. Search Files sits beside them as the launcher's other search;
 //! its indexer keeps its own state, so only the handle lives here.
+//!
+//! Other applications' `SearchProvider2` results live here too. They are not
+//! part of the index or its ranking: the search is a separate D-Bus round
+//! trip and the answer is carried back as its own section.
 
-use std::sync::Arc;
+use std::path::PathBuf;
+use std::sync::{Arc, RwLock as SyncRwLock};
 
 use compass_core::{AppIndex, Config, FrecencyStore, JsonFrecencyStore, SystemClock};
 use compass_ipc::{ErrorKind, ProtocolError, QueryHit, Request, Response};
+use compass_search_provider::{
+    ProviderInfo, ProviderResults as BusProviderResults, SearchProviders,
+};
 use tokio::sync::RwLock;
 
 use super::EngineState;
+
+/// The external `SearchProvider2` providers, and the session-bus connection
+/// they are called on.
+///
+/// Discovery reads the `.search-provider.ini` files once, at construction, and
+/// again whenever the list is asked for; the connection is made lazily on the
+/// first search, because a launcher with no providers must not need a session
+/// bus. Nothing here participates in local root ranking.
+#[derive(Debug)]
+pub(super) struct ProviderSearch {
+    data_roots: Vec<PathBuf>,
+    providers: SyncRwLock<Vec<ProviderInfo>>,
+    connection: tokio::sync::Mutex<Option<zbus::Connection>>,
+}
+
+impl ProviderSearch {
+    /// Discovers the providers installed under the XDG data roots.
+    #[must_use]
+    pub(super) fn from_environment() -> Self {
+        let data_roots = compass_xdg::data_roots();
+        let providers = discover(&data_roots);
+        tracing::info!(providers = providers.len(), "discovered search providers");
+        Self {
+            data_roots,
+            providers: SyncRwLock::new(providers),
+            connection: tokio::sync::Mutex::new(None),
+        }
+    }
+
+    /// A service with a fixed provider list and bus, for tests.
+    #[must_use]
+    pub(super) fn for_tests(providers: Vec<ProviderInfo>, connection: zbus::Connection) -> Self {
+        Self {
+            data_roots: Vec::new(),
+            providers: SyncRwLock::new(without_self(providers)),
+            connection: tokio::sync::Mutex::new(Some(connection)),
+        }
+    }
+
+    /// Re-reads the descriptions when this service was built from the
+    /// environment; a test's explicit list is never replaced by a rescan.
+    fn refresh(&self) {
+        if self.data_roots.is_empty() {
+            return;
+        }
+        let providers = discover(&self.data_roots);
+        *self
+            .providers
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = providers;
+    }
+
+    fn providers(&self) -> Vec<ProviderInfo> {
+        self.providers
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    /// The providers that can answer, in discovery order.
+    #[must_use]
+    pub(super) fn list(&self) -> Vec<compass_ipc::SearchProviderSummary> {
+        self.refresh();
+        self.providers()
+            .into_iter()
+            .map(|provider| compass_ipc::SearchProviderSummary {
+                name: provider_name(&provider),
+                id: provider.id,
+                desktop_id: provider.desktop_id,
+            })
+            .collect()
+    }
+
+    async fn connection(&self) -> Option<zbus::Connection> {
+        let mut connection = self.connection.lock().await;
+        if connection.is_none() {
+            match zbus::Connection::session().await {
+                Ok(session) => *connection = Some(session),
+                Err(error) => {
+                    tracing::debug!(%error, "no session bus; search providers unavailable");
+                    return None;
+                }
+            }
+        }
+        connection.clone()
+    }
+
+    /// Every provider's answer to `query`, in discovery order. Providers that
+    /// fail or time out are logged and left out by the client.
+    pub(super) async fn search(
+        &self,
+        query: &str,
+    ) -> Vec<compass_core::search_providers::ProviderResults> {
+        let terms = compass_search_provider::terms(query);
+        if terms.is_empty() {
+            return Vec::new();
+        }
+        let providers = self.providers();
+        if providers.is_empty() {
+            return Vec::new();
+        }
+        let Some(connection) = self.connection().await else {
+            return Vec::new();
+        };
+        SearchProviders::new(connection)
+            .search(&providers, &terms)
+            .await
+            .into_iter()
+            .map(provider_results)
+            .collect()
+    }
+
+    /// Asks one provider to open `result_id`, a result it returned.
+    pub(super) async fn activate(
+        &self,
+        provider_id: &str,
+        result_id: &str,
+        terms: &[String],
+    ) -> Result<(), ProtocolError> {
+        let provider = self
+            .providers()
+            .into_iter()
+            .find(|provider| provider.id == provider_id)
+            .ok_or_else(|| {
+                ProtocolError::new(
+                    ErrorKind::BadRequest,
+                    format!("unknown search provider {provider_id:?}"),
+                )
+            })?;
+        let Some(connection) = self.connection().await else {
+            return Err(ProtocolError::new(
+                ErrorKind::Unsupported,
+                "the session bus is unavailable",
+            ));
+        };
+        SearchProviders::new(connection)
+            .activate(&provider, result_id, terms, 0)
+            .await
+            .map_err(|error| {
+                ProtocolError::new(
+                    ErrorKind::Internal,
+                    format!("could not open the search result: {error}"),
+                )
+            })
+    }
+}
+
+/// Providers that are not Compass's own overview provider: a launcher must
+/// never query itself.
+fn without_self(providers: Vec<ProviderInfo>) -> Vec<ProviderInfo> {
+    providers
+        .into_iter()
+        .filter(|provider| provider.bus_name != crate::shell_search::BUS_NAME)
+        .collect()
+}
+
+fn discover(data_roots: &[PathBuf]) -> Vec<ProviderInfo> {
+    without_self(compass_search_provider::discover(data_roots))
+}
+
+fn provider_name(provider: &ProviderInfo) -> String {
+    compass_core::search_providers::SearchProvider::display_name(
+        &provider.id,
+        provider.desktop_id.as_deref(),
+    )
+}
+
+/// One provider answer, in the platform-neutral shape the UI and the wire
+/// share. Icons are left out of this slice; the provider id and result id are
+/// what activation needs.
+fn provider_results(answer: BusProviderResults) -> compass_core::search_providers::ProviderResults {
+    use compass_core::search_providers::{ProviderResult, ProviderResults, SearchProvider};
+
+    let BusProviderResults { provider, results } = answer;
+    ProviderResults {
+        provider: SearchProvider {
+            name: provider_name(&provider),
+            id: provider.id,
+            desktop_id: provider.desktop_id,
+        },
+        results: results
+            .into_iter()
+            .map(|result| ProviderResult {
+                id: result.id,
+                name: result.name,
+                description: result.description,
+            })
+            .collect(),
+    }
+}
+
+/// The wire form of one provider's mapped results.
+fn provider_group(
+    results: compass_core::search_providers::ProviderResults,
+) -> compass_ipc::SearchProviderGroup {
+    compass_ipc::SearchProviderGroup {
+        provider_id: results.provider.id,
+        provider_name: results.provider.name,
+        results: results
+            .results
+            .into_iter()
+            .map(|result| compass_ipc::SearchProviderResult {
+                id: result.id,
+                name: result.name,
+                description: result.description,
+            })
+            .collect(),
+    }
+}
 
 /// The index root search ranks, and what orders it.
 pub(super) struct Search {
@@ -28,6 +245,8 @@ pub(super) struct Search {
     pub(super) generation: u64,
     /// Search Files, and the file indexer it supervises.
     pub(super) files: Arc<crate::file_search::FileSearch>,
+    /// Other applications' `SearchProvider2` results.
+    pub(super) providers: ProviderSearch,
 }
 
 impl Search {
@@ -44,6 +263,7 @@ impl Search {
             max_results,
             generation: 0,
             files: Arc::new(files),
+            providers: ProviderSearch::from_environment(),
         }
     }
 
@@ -238,6 +458,37 @@ pub(super) async fn handle(state: &Arc<RwLock<EngineState>>, request: Request) -
         Request::CatalogGeneration => Response::CatalogGeneration {
             generation: state.read().await.search.generation,
         },
+        Request::ListSearchProviders => Response::SearchProviders {
+            providers: state.read().await.search.providers.list(),
+        },
+        Request::SearchProviders { query } => {
+            let state = state.read().await;
+            let groups = state
+                .search
+                .providers
+                .search(&query)
+                .await
+                .into_iter()
+                .map(provider_group)
+                .collect();
+            Response::SearchProviderResults { groups }
+        }
+        Request::ActivateSearchProviderResult {
+            provider_id,
+            result_id,
+            terms,
+        } => {
+            let state = state.read().await;
+            match state
+                .search
+                .providers
+                .activate(&provider_id, &result_id, &terms)
+                .await
+            {
+                Ok(()) => Response::Ack,
+                Err(error) => Response::Error(error),
+            }
+        }
         _ => Response::Error(ProtocolError::new(
             ErrorKind::BadRequest,
             "not a search request",
@@ -413,5 +664,60 @@ fn app_hit(ranked: &compass_core::apps::ApplicationRootHit<'_>) -> QueryHit {
         // whereas the wire documents `0..=100` on compass-search's
         // scale. See the ordering note on `query`.
         score: ranked.match_score,
+    }
+}
+
+#[cfg(test)]
+mod provider_mapping_tests {
+    use compass_search_provider::{
+        ProviderInfo, ProviderResults as BusProviderResults, ResultMeta,
+    };
+
+    use super::provider_results;
+
+    fn info() -> ProviderInfo {
+        ProviderInfo {
+            id: "org.tunaos.letters".to_owned(),
+            desktop_id: Some("org.tunaos.letters.desktop".to_owned()),
+            bus_name: "org.tunaos.letters".to_owned(),
+            object_path: "/org/tunaos/letters/SearchProvider".to_owned(),
+            version: 2,
+        }
+    }
+
+    #[test]
+    fn mapping_preserves_provider_order_identity_and_text() {
+        let mapped = provider_results(BusProviderResults {
+            provider: info(),
+            results: vec![
+                ResultMeta {
+                    id: "doc-1".to_owned(),
+                    name: "Quarterly report".to_owned(),
+                    description: Some("~/Documents/report.odt".to_owned()),
+                    icon: None,
+                },
+                ResultMeta {
+                    id: "doc-2".to_owned(),
+                    name: "Budget".to_owned(),
+                    description: None,
+                    icon: None,
+                },
+            ],
+        });
+
+        assert_eq!(mapped.provider.id, "org.tunaos.letters");
+        assert_eq!(mapped.provider.name, "org.tunaos.letters");
+        assert_eq!(
+            mapped.provider.desktop_id.as_deref(),
+            Some("org.tunaos.letters.desktop")
+        );
+        let ids: Vec<_> = mapped
+            .results
+            .iter()
+            .map(|result| result.id.as_str())
+            .collect();
+        assert_eq!(ids, ["doc-1", "doc-2"]);
+        assert_eq!(mapped.results[1].name, "Budget");
+        assert_eq!(mapped.results[1].description, None);
     }
 }
