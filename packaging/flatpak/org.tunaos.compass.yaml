@@ -113,11 +113,21 @@ finish-args:
   # plainly in review rather than bury it.
   - --talk-name=org.freedesktop.Flatpak
 
+  # --- Search providers ---------------------------------------------------
+  # Bazaar exports a GNOME Shell SearchProvider2 service under this exact bus
+  # name. No wildcard: the grant lets the launcher query Bazaar, not every
+  # name Bazaar might own.
+  - --talk-name=io.github.kolunmi.Bazaar.SearchProvider
+
   # --- Reading the application catalogue -----------------------------------
   # Read-only. We index .desktop files and icons to know what exists; we never write here.
   - --filesystem=host-os:ro
   - --filesystem=xdg-data/applications:ro
   - --filesystem=xdg-data/icons:ro
+  # Bazaar's .search-provider.ini lives here. Read-only, and limited to the
+  # search-provider directories rather than all of exports/share.
+  - --filesystem=xdg-data/flatpak/exports/share/gnome-shell/search-providers:ro
+  - --filesystem=/var/lib/flatpak/exports/share/gnome-shell/search-providers:ro
   - --filesystem=xdg-data/flatpak/exports/share/applications:ro
   - --filesystem=xdg-data/flatpak/exports/share/icons:ro
   - --filesystem=/var/lib/flatpak/exports/share/applications:ro
