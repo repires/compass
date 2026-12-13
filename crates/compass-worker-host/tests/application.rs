@@ -401,7 +401,14 @@ fn open_refuses_a_target_that_is_not_a_path_or_a_url() {
         default_opener: Some(app("browser.desktop")),
         ..Stub::default()
     });
-    for target in ["--x=y /tmp/x.sh", "+!sh x", "-e", "--x.html", "", "relative/a.jar"] {
+    for target in [
+        "--x=y /tmp/x.sh",
+        "+!sh x",
+        "-e",
+        "--x.html",
+        "",
+        "relative/a.jar",
+    ] {
         let _ = reply(
             &service,
             "Application/open",
