@@ -345,6 +345,9 @@ pub fn start(
     let writable = vec![
         support_dir(data_dir, command),
         assets_dir(data_dir, command),
+        // What the store shipped with the extension is the author's, and it
+        // is no more a program for the host to run than what the worker wrote.
+        command.extension_dir.clone(),
     ];
     let handle = tokio::runtime::Handle::try_current().ok();
     let started = view
