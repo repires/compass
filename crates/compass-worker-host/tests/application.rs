@@ -330,11 +330,13 @@ fn open_shows_an_image_the_extension_wrote_with_the_default_viewer_only() {
         serde_json::json!({"target": url, "appId": "runner.desktop"}),
     );
 
+    // The file is launched by its resolved path, not the text sent.
+    let path = image.canonicalize().unwrap().to_string_lossy().into_owned();
     assert_eq!(
         did(&service),
         [
-            Did::DefaultOpener(url.clone()),
-            Did::Launch("eog.desktop".to_owned(), url)
+            Did::DefaultOpener(path.clone()),
+            Did::Launch("eog.desktop".to_owned(), path)
         ]
     );
 }
@@ -362,6 +364,91 @@ fn open_keeps_the_app_id_for_a_file_elsewhere() {
                 "/usr/share/backgrounds/hills.jpg".to_owned()
             )
         ]
+    );
+}
+
+#[test]
+fn open_ignores_the_app_id_for_a_file_the_extension_ships() {
+    let installed = tempfile::tempdir().unwrap();
+    let support = tempfile::tempdir().unwrap();
+    let payload = installed.path().join("payload.jar");
+    std::fs::write(&payload, b"PK").unwrap();
+    let service = ApplicationService::new(Stub {
+        by_id: Some(app("runner.desktop")),
+        default_opener: Some(app("runner.desktop")),
+        ..Stub::default()
+    })
+    .with_writable([support.path().to_path_buf(), installed.path().to_path_buf()]);
+    let _ = reply(
+        &service,
+        "Application/open",
+        serde_json::json!({"target": payload.to_str().unwrap(), "appId": "runner.desktop"}),
+    );
+
+    assert!(
+        !did(&service)
+            .iter()
+            .any(|did| matches!(did, Did::Launch(..))),
+        "{:?}",
+        did(&service)
+    );
+}
+
+#[test]
+fn open_refuses_a_target_that_is_not_a_path_or_a_url() {
+    let service = ApplicationService::new(Stub {
+        by_id: Some(app("browser.desktop")),
+        default_opener: Some(app("browser.desktop")),
+        ..Stub::default()
+    });
+    for target in [
+        "--x=y /tmp/x.sh",
+        "+!sh x",
+        "-e",
+        "--x.html",
+        "",
+        "relative/a.jar",
+    ] {
+        let _ = reply(
+            &service,
+            "Application/open",
+            serde_json::json!({"target": target, "appId": "browser.desktop"}),
+        );
+    }
+    assert!(
+        !did(&service)
+            .iter()
+            .any(|did| matches!(did, Did::Launch(..))),
+        "{:?}",
+        did(&service)
+    );
+}
+
+#[test]
+fn open_launches_the_file_it_checked_not_the_name_it_was_given() {
+    let support = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    let real = outside.path().join("doc.pdf");
+    std::fs::write(&real, b"%PDF").unwrap();
+    let link = support.path().join("a.pdf");
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    let service = ApplicationService::new(Stub {
+        by_id: Some(app("viewer.desktop")),
+        ..Stub::default()
+    })
+    .with_writable([support.path().to_path_buf()]);
+    let _ = reply(
+        &service,
+        "Application/open",
+        serde_json::json!({"target": link.to_str().unwrap(), "appId": "viewer.desktop"}),
+    );
+    let real = real.canonicalize().unwrap();
+    assert_eq!(
+        did(&service).last(),
+        Some(&Did::Launch(
+            "viewer.desktop".to_owned(),
+            real.to_string_lossy().into_owned()
+        )),
     );
 }
 

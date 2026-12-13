@@ -178,7 +178,9 @@ impl<A: Apps> ApplicationService<A> {
                     .get("select")
                     .and_then(serde_json::Value::as_bool)
                     .unwrap_or(false);
-                self.apps.show_in_file_browser(&target, select);
+                if let Some(target) = Target::parse(&target) {
+                    self.apps.show_in_file_browser(&target.text(), select);
+                }
                 tsapi::reply(id, serde_json::Value::Null)
             }
             // `Application/runInTerminal`: refused, see [`TERMINAL_REFUSED`].
@@ -195,22 +197,63 @@ impl<A: Apps> ApplicationService<A> {
     /// naming an application that is not installed still gets the file opened
     /// by the default handler rather than nothing happening.
     fn open(&self, target: &str, app_id: Option<&str>) {
-        if let Some(file) = self.written_by_extension(target) {
+        let Some(target) = Target::parse(target) else {
+            return;
+        };
+        let target = target.text();
+        if let Some(file) = self.written_by_extension(&target) {
             if is_viewer_type(&file)
-                && let Some(opener) = self.apps.default_opener(target)
+                && let Some(opener) = self.apps.default_opener(&target)
             {
-                self.apps.launch(&opener, target);
+                self.apps.launch(&opener, &target);
             }
             return;
         }
         if let Some(app) = app_id.and_then(|id| self.apps.by_id(id)) {
-            self.apps.launch(&app, target);
+            self.apps.launch(&app, &target);
             return;
         }
-        if let Some(opener) = self.apps.default_opener(target) {
-            self.apps.launch(&opener, target);
+        if let Some(opener) = self.apps.default_opener(&target) {
+            self.apps.launch(&opener, &target);
         }
     }
+}
+
+/// What an extension may ask to have opened.
+enum Target {
+    /// A URL with a scheme other than `file`, as the extension wrote it.
+    Url(String),
+    /// A local file by its absolute path, links followed when it exists.
+    File(PathBuf),
+}
+
+impl Target {
+    /// `None` for anything that is neither an absolute path nor a URL: a
+    /// relative path, an empty string, text a program would read as an option.
+    fn parse(text: &str) -> Option<Self> {
+        if text.starts_with('/') {
+            return Some(Self::File(resolve(Path::new(text))));
+        }
+        let url = url::Url::parse(text).ok()?;
+        if url.scheme() == "file" {
+            return Some(Self::File(resolve(&url.to_file_path().ok()?)));
+        }
+        Some(Self::Url(text.to_owned()))
+    }
+
+    /// The text to check and to launch with. A file is named by its resolved
+    /// path, so what was checked is what is started.
+    fn text(&self) -> String {
+        match self {
+            Self::Url(text) => text.clone(),
+            Self::File(path) => path.to_string_lossy().into_owned(),
+        }
+    }
+}
+
+/// `path` with links resolved, or as it is when it does not exist yet.
+fn resolve(path: &Path) -> PathBuf {
+    path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
 }
 
 impl<A> ApplicationService<A> {
