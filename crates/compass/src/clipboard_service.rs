@@ -15,6 +15,18 @@
 //! protocol), and the store simply stays as it is. On a wlroots compositor the
 //! selection is watched over data-control instead ([`crate::wlroots`]).
 //!
+//! # The optional Tuna backend
+//!
+//! On Tuna Desktop the shell keeps its own history
+//! ([`compass_shell::history`]). [`supervise_backend`] decides at startup, and
+//! again whenever the service's owner, `Enabled` property or access changes,
+//! whether that history or Compass's own store is the backend
+//! ([`HistoryBackend`]). While the Tuna backend is chosen, [`Ingest::Skip`] keeps
+//! Compass from recording copies itself, so there is one history and Tuna's
+//! privacy rules (no concealed or sensitive items, nothing while locked) apply
+//! to it. A denial, disable, disappearance or timeout falls back to Compass,
+//! which resumes ingest.
+//!
 //! # Why the key is behind a trait
 //!
 //! The one decision here that can lose a user's history is what happens when
@@ -46,6 +58,10 @@ use compass_crypto::KEY_SIZE;
 use compass_ipc::{
     ClipboardBackend, ClipboardDetail, ClipboardEntry, ClipboardKind, ClipboardStatus,
     ClipboardStorage,
+};
+use compass_shell::history::{
+    self, Backend as HistoryBackend, BackendFacts, HistoryConfig, HistoryError, TunaHistory,
+    UserChoice,
 };
 use compass_sqlcipher_sys::rusqlite::{Connection, named_params};
 use tokio::sync::RwLock;
@@ -763,12 +779,18 @@ impl Settings {
 /// What the running service is told after it starts: the monitoring switch
 /// and the two preferences the history view acts on, shared between the
 /// recording loop, the eviction timer and the requests.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Control {
     monitoring: std::sync::atomic::AtomicBool,
     supported: std::sync::atomic::AtomicBool,
     ignore_passwords: std::sync::atomic::AtomicBool,
     preserve_tagged: std::sync::atomic::AtomicBool,
+    /// Whether the Tuna backend is the history, so Compass records nothing.
+    tuna: std::sync::atomic::AtomicBool,
+    /// The user's backend setting, shared with the supervisor.
+    choice: tokio::sync::watch::Sender<UserChoice>,
+    /// The ingest decision, shared with the recording loops.
+    ingest: tokio::sync::watch::Sender<Ingest>,
     /// Woken after each copy is recorded, so an idle eviction timer re-arms
     /// (`armEvictionTimer(now)` in the C++'s insert handler).
     inserted: tokio::sync::Notify,
@@ -776,11 +798,30 @@ pub struct Control {
     health: Mutex<Health>,
 }
 
+impl Default for Control {
+    fn default() -> Self {
+        Self {
+            monitoring: std::sync::atomic::AtomicBool::new(false),
+            supported: std::sync::atomic::AtomicBool::new(false),
+            ignore_passwords: std::sync::atomic::AtomicBool::new(false),
+            preserve_tagged: std::sync::atomic::AtomicBool::new(false),
+            tuna: std::sync::atomic::AtomicBool::new(false),
+            choice: tokio::sync::watch::channel(UserChoice::Unset).0,
+            ingest: tokio::sync::watch::channel(Ingest::Record).0,
+            inserted: tokio::sync::Notify::new(),
+            health: Mutex::new(Health::default()),
+        }
+    }
+}
+
 /// The service's state beyond the switches, as [`ClipboardStatus`] reports it.
 #[derive(Debug, Default)]
 struct Health {
     backend: Option<ClipboardBackend>,
     capture_problem: Option<String>,
+    /// What the Compass recording loops last reported, restored when they
+    /// become the backend again.
+    capture: Option<(ClipboardBackend, Option<String>)>,
     /// `None` while the history is still being opened.
     storage: Option<ClipboardStorage>,
 }
@@ -804,6 +845,77 @@ impl Control {
             .store(settings.preserve_tagged, Relaxed);
     }
 
+    /// Takes the backend in. While it is [`HistoryBackend::Tuna`], Compass's
+    /// own ingest stops.
+    pub fn set_backend(&self, backend: HistoryBackend, problem: Option<String>) {
+        use std::sync::atomic::Ordering::Relaxed;
+        let changed = self.is_tuna() != (backend == HistoryBackend::Tuna);
+        let tuna = backend == HistoryBackend::Tuna;
+        self.tuna.store(tuna, Relaxed);
+        self.ingest.send_replace(ingest_decision(backend));
+        let mut health = self.health();
+        match backend {
+            HistoryBackend::Tuna => {
+                health.backend = Some(ClipboardBackend::Tuna);
+                health.capture_problem = problem;
+            }
+            HistoryBackend::Compass => match health.capture.clone() {
+                Some((backend, problem)) => {
+                    health.backend = Some(backend);
+                    health.capture_problem = problem;
+                }
+                None if health.backend == Some(ClipboardBackend::Tuna) => {
+                    health.backend = None;
+                    health.capture_problem = problem;
+                }
+                None => {}
+            },
+        }
+        if changed {
+            tracing::info!(?backend, "clipboard backend selected");
+        }
+    }
+
+    /// Tells the supervisor the user picked a backend. The setting itself
+    /// belongs to #521; until it lands, this is [`UserChoice::Unset`].
+    pub fn set_choice(&self, choice: UserChoice) {
+        self.choice.send_replace(choice);
+    }
+
+    /// Records that a backend call failed. A
+    /// [`HistoryError::should_fall_back`] error means Compass's own store
+    /// must serve, so ingest resumes at once; the next owner or `Enabled`
+    /// change re-evaluates.
+    pub fn note_backend_error(&self, error: &HistoryError) {
+        if error.should_fall_back() {
+            self.set_backend(HistoryBackend::Compass, None);
+        }
+    }
+
+    /// The user's backend setting, as the supervisor last heard it.
+    #[must_use]
+    pub fn choice(&self) -> UserChoice {
+        *self.choice.borrow()
+    }
+
+    /// The user's backend setting, for the supervisor to follow.
+    #[must_use]
+    pub fn choice_changes(&self) -> tokio::sync::watch::Receiver<UserChoice> {
+        self.choice.subscribe()
+    }
+
+    /// The backend's ingest decision, and a way to wait for it to change.
+    #[must_use]
+    pub fn ingest(&self) -> tokio::sync::watch::Receiver<Ingest> {
+        self.ingest.subscribe()
+    }
+
+    /// Whether the Tuna backend is the history.
+    #[must_use]
+    pub fn is_tuna(&self) -> bool {
+        self.tuna.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
     /// Whether copies are being recorded.
     #[must_use]
     pub fn monitoring(&self) -> bool {
@@ -817,10 +929,12 @@ impl Control {
     }
 
     /// Whether something is watching the selection at all
-    /// (`supportsMonitoring`): false until a watcher has started.
+    /// (`supportsMonitoring`): false until a watcher has started. The Tuna
+    /// backend serves the history itself, so it counts as supported.
     #[must_use]
     pub fn supported(&self) -> bool {
-        self.supported.load(std::sync::atomic::Ordering::Relaxed)
+        self.tuna.load(std::sync::atomic::Ordering::Relaxed)
+            || self.supported.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     fn set_supported(&self, supported: bool) {
@@ -867,16 +981,41 @@ impl Control {
     }
 
     /// Notes the backend in use and why it is not delivering copies, if it
-    /// is not.
+    /// is not. A recording loop that is not the backend in use must not
+    /// overwrite it: while [`HistoryBackend::Tuna`] is chosen, Compass's own
+    /// watcher still runs but is not what delivers copies.
     fn set_capture(&self, backend: ClipboardBackend, problem: Option<String>) {
         let mut health = self.health();
+        health.capture = Some((backend.clone(), problem.clone()));
+        if self.is_tuna() {
+            return;
+        }
         health.backend = Some(backend);
         health.capture_problem = problem;
     }
 }
 
-/// Records one copy if monitoring is on, waking the eviction timer when it
-/// went in. `None` when monitoring is off and nothing was tried.
+/// Whether Compass's own history records a copy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ingest {
+    /// The Compass backend is in use: record the copy.
+    Record,
+    /// The Tuna backend is in use: Compass's store is not the history.
+    Skip,
+}
+
+/// The ingest decision: the whole of what backend selection changes for
+/// Compass's own recording path.
+#[must_use]
+pub const fn ingest_decision(backend: HistoryBackend) -> Ingest {
+    match backend {
+        HistoryBackend::Compass => Ingest::Record,
+        HistoryBackend::Tuna => Ingest::Skip,
+    }
+}
+
+/// Records one copy if monitoring is on and Compass is the backend, waking
+/// the eviction timer when it went in. `None` when nothing was tried.
 fn record_if_monitoring(
     store: &ClipboardStore,
     control: &Control,
@@ -884,7 +1023,7 @@ fn record_if_monitoring(
     mime_type: &str,
     source_app: Option<&str>,
 ) -> Option<Result<Decision, Error>> {
-    if !control.monitoring() {
+    if !control.monitoring() || control.is_tuna() {
         return None;
     }
     let recorded = store.record(data, mime_type, source_app);
@@ -892,6 +1031,264 @@ fn record_if_monitoring(
         control.inserted.notify_one();
     }
     Some(recorded)
+}
+
+/// What a [`TunaHistory`] can be asked, so the supervisor is testable
+/// without a bus.
+trait HistoryProbe {
+    /// Whether the service's bus name has an owner.
+    fn service_present(&self) -> impl Future<Output = bool> + Send;
+    /// The service's `Enabled` property; errors mean "off".
+    fn is_enabled(&self) -> impl Future<Output = bool> + Send;
+    /// `List(0,1)`: `Ok(true)` when access is granted, `Ok(false)` when the
+    /// service refuses it, and the error kind otherwise.
+    fn granted(&self) -> impl Future<Output = Result<bool, HistoryError>> + Send;
+}
+
+impl HistoryProbe for TunaHistory {
+    fn service_present(&self) -> impl Future<Output = bool> + Send {
+        TunaHistory::service_present(self)
+    }
+
+    fn is_enabled(&self) -> impl Future<Output = bool> + Send {
+        TunaHistory::is_enabled(self)
+    }
+
+    async fn granted(&self) -> Result<bool, HistoryError> {
+        self.list(0, 1).await.map(|_| true)
+    }
+}
+
+/// What a `List(0,1)` probe found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Access {
+    /// The service answered.
+    Granted,
+    /// The service has not granted access; an explicit pick still applies.
+    NotGranted,
+    /// The call failed with a [`HistoryError::should_fall_back`] error.
+    FallBack,
+    /// The call failed for a reason that says nothing about the backend
+    /// (locked, busy, or a bus error): keep the backend in use.
+    Transient,
+}
+
+/// The facts a backend probe found, before any user choice is applied.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Probed {
+    present: bool,
+    enabled: bool,
+    access: Access,
+}
+
+/// Asks the service the three questions [`choose_backend`] needs. A refusal
+/// of `List` is the answer, not a failure: `access` is [`Access::FallBack`] and
+/// the backend falls back. An error that says nothing about the backend
+/// (locked, busy, or a bus error) leaves the backend as it is.
+async fn probe_history<P: HistoryProbe>(history: &P) -> Probed {
+    let present = history.service_present().await;
+    if !present {
+        return Probed {
+            present: false,
+            enabled: false,
+            access: Access::FallBack,
+        };
+    }
+    let enabled = history.is_enabled().await;
+    if !enabled {
+        return Probed {
+            present,
+            enabled: false,
+            access: Access::FallBack,
+        };
+    }
+    match history.granted().await {
+        Ok(true) => Probed {
+            present,
+            enabled,
+            access: Access::Granted,
+        },
+        Ok(false) => Probed {
+            present,
+            enabled,
+            access: Access::NotGranted,
+        },
+        Err(err) if err.should_fall_back() => Probed {
+            present,
+            enabled,
+            access: Access::FallBack,
+        },
+        Err(err) => {
+            tracing::warn!(
+                error = err.kind(),
+                "Tuna clipboard history probe failed; keeping the current backend"
+            );
+            Probed {
+                present,
+                enabled,
+                access: Access::Transient,
+            }
+        }
+    }
+}
+
+/// Chooses the backend from what a probe found and the user's setting.
+///
+/// A transient failure changes nothing: Compass must not start a second
+/// history just because the session is locked. The choice is applied
+/// instead, so an explicit pick is honoured as soon as the service is
+/// usable again.
+fn choose_from(probed: Probed, choice: UserChoice, current: HistoryBackend) -> HistoryBackend {
+    match probed.access {
+        // A `should_fall_back` error says Compass's own store must serve,
+        // whatever the setting says, until the service changes.
+        Access::FallBack => HistoryBackend::Compass,
+        // A transient failure changes nothing: Compass must not start a
+        // second history just because the session is locked. An explicit
+        // pick is still honoured.
+        Access::Transient => match choice {
+            UserChoice::Unset => current,
+            UserChoice::PickedTuna | UserChoice::PickedCompass => {
+                history::choose_backend(BackendFacts {
+                    service_present: probed.present,
+                    enabled: probed.enabled,
+                    granted: false,
+                    choice,
+                })
+            }
+        },
+        Access::Granted | Access::NotGranted => history::choose_backend(BackendFacts {
+            service_present: probed.present,
+            enabled: probed.enabled,
+            granted: probed.access == Access::Granted,
+            choice,
+        }),
+    }
+}
+
+/// Keeps the backend choice current for the life of the engine.
+///
+/// Runs once at startup, then again whenever the service's bus name changes
+/// owner or its `Enabled` property changes. A call that fails with
+/// [`HistoryError::should_fall_back`] flips back to Compass for this probe
+/// and the next; a later change re-probes from scratch.
+async fn supervise_backend(control: Arc<Control>) {
+    let history = match TunaHistory::connect(HistoryConfig::default()).await {
+        Ok(history) => history,
+        Err(err) => {
+            tracing::warn!(
+                error = err.kind(),
+                "cannot watch Tuna clipboard history; keeping Compass's backend"
+            );
+            control.set_backend(HistoryBackend::Compass, None);
+            return;
+        }
+    };
+    let mut watcher = match BackendWatcher::connect(&history).await {
+        Ok(watcher) => watcher,
+        Err(err) => {
+            tracing::warn!(
+                error = err.kind(),
+                "cannot watch the clipboard history service; keeping Compass's backend"
+            );
+            control.set_backend(HistoryBackend::Compass, None);
+            return;
+        }
+    };
+    let mut choice = control.choice();
+    let mut choice_changes = control.choice_changes();
+    let mut current = HistoryBackend::Compass;
+    loop {
+        let probed = probe_history(&history).await;
+        current = choose_from(probed, choice, current);
+        control.set_backend(current, None);
+        tokio::select! {
+            changed = watcher.changed() => {
+                match changed {
+                    Some(BackendChange::Owner) => {
+                        tracing::debug!("clipboard history service owner changed; re-probing");
+                    }
+                    Some(BackendChange::Enabled) => {
+                        tracing::debug!("clipboard history Enabled changed; re-probing");
+                    }
+                    None => return,
+                }
+            }
+            changed = choice_changes.changed() => {
+                if changed.is_err() {
+                    return;
+                }
+                choice = *choice_changes.borrow();
+            }
+        }
+    }
+}
+
+/// What made the backend worth re-probing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BackendChange {
+    Owner,
+    Enabled,
+}
+
+/// The service's owner and `Enabled` property as one stream of changes.
+struct BackendWatcher {
+    owner: zbus::fdo::NameOwnerChangedStream,
+    properties: zbus::fdo::PropertiesChangedStream,
+    interface: String,
+}
+
+impl BackendWatcher {
+    async fn connect(history: &TunaHistory) -> Result<Self, HistoryError> {
+        let connection = history.connection();
+        let dbus = zbus::fdo::DBusProxy::new(connection)
+            .await
+            .map_err(HistoryError::Call)?;
+        let owner = dbus
+            .receive_name_owner_changed_with_args(&[(0, history::HISTORY_SERVICE)])
+            .await
+            .map_err(HistoryError::Call)?;
+        let properties = zbus::fdo::PropertiesProxy::builder(connection)
+            .destination(history::HISTORY_SERVICE)
+            .map_err(HistoryError::Call)?
+            .path(history::HISTORY_PATH)
+            .map_err(HistoryError::Call)?
+            .build()
+            .await
+            .map_err(HistoryError::Call)?
+            .receive_properties_changed()
+            .await
+            .map_err(HistoryError::Call)?;
+        Ok(Self {
+            owner,
+            properties,
+            interface: history::HISTORY_INTERFACE.to_owned(),
+        })
+    }
+
+    async fn changed(&mut self) -> Option<BackendChange> {
+        use futures_util::StreamExt as _;
+        loop {
+            tokio::select! {
+                owner = self.owner.next() => {
+                    owner?;
+                    return Some(BackendChange::Owner);
+                }
+                changed = self.properties.next() => {
+                    let changed = changed?;
+                    let Ok(args) = changed.args() else {
+                        continue;
+                    };
+                    if args.interface_name.as_str() == self.interface
+                        && (args.changed_properties.contains_key("Enabled")
+                            || args.invalidated_properties.contains(&"Enabled"))
+                    {
+                        return Some(BackendChange::Enabled);
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// Keeps history within `threshold` for the life of the engine: a first pass
@@ -995,6 +1392,7 @@ pub async fn run(state: Arc<RwLock<EngineState>>) {
     );
     let control = state.read().await.clipboard_control();
     control.apply(&settings);
+    tokio::spawn(supervise_backend(Arc::clone(&control)));
     let Some((store, dir, keyring)) = open_until_ready(&control).await else {
         return;
     };
@@ -1816,5 +2214,188 @@ mod tests {
         let never: serde_json::Map<String, serde_json::Value> =
             serde_json::from_str(r#"{"evictionThreshold":"never"}"#).expect("json");
         assert_eq!(Settings::from_preferences(Some(&never)).eviction, None);
+    }
+
+    #[test]
+    fn the_ingest_decision_follows_the_backend() {
+        assert_eq!(ingest_decision(HistoryBackend::Compass), Ingest::Record);
+        assert_eq!(ingest_decision(HistoryBackend::Tuna), Ingest::Skip);
+    }
+
+    #[test]
+    fn a_should_fall_back_error_flips_back_to_compass() {
+        let control = Control::new(&Settings::default());
+        control.set_backend(HistoryBackend::Tuna, None);
+        assert!(control.is_tuna());
+        assert_eq!(*control.ingest().borrow(), Ingest::Skip);
+
+        let denied = Probed {
+            present: true,
+            enabled: true,
+            access: Access::FallBack,
+        };
+        assert_eq!(
+            choose_from(denied, UserChoice::Unset, HistoryBackend::Tuna),
+            HistoryBackend::Compass
+        );
+        assert_eq!(
+            choose_from(denied, UserChoice::PickedTuna, HistoryBackend::Tuna),
+            HistoryBackend::Compass,
+            "a should_fall_back error overrides an explicit pick"
+        );
+        assert!(HistoryError::NotAllowed.should_fall_back());
+        assert!(HistoryError::Disabled.should_fall_back());
+        assert!(HistoryError::Unavailable.should_fall_back());
+
+        control.set_backend(
+            choose_from(denied, UserChoice::Unset, HistoryBackend::Tuna),
+            None,
+        );
+        assert!(!control.is_tuna());
+        assert_eq!(*control.ingest().borrow(), Ingest::Record);
+    }
+
+    #[test]
+    fn a_transient_error_keeps_the_current_backend() {
+        let locked = Probed {
+            present: true,
+            enabled: true,
+            access: Access::Transient,
+        };
+        assert_eq!(
+            choose_from(locked, UserChoice::Unset, HistoryBackend::Tuna),
+            HistoryBackend::Tuna
+        );
+        assert_eq!(
+            choose_from(locked, UserChoice::Unset, HistoryBackend::Compass),
+            HistoryBackend::Compass
+        );
+        assert_eq!(
+            choose_from(locked, UserChoice::PickedCompass, HistoryBackend::Tuna),
+            HistoryBackend::Compass
+        );
+    }
+
+    #[test]
+    fn the_backend_gate_stops_compass_ingest_while_tuna_is_active() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let store = ClipboardStore::open(dir.path(), &MASTER).expect("open");
+        let control = Control::new(&Settings::default());
+        control.set_backend(HistoryBackend::Tuna, None);
+        assert!(record_if_monitoring(&store, &control, b"tuna's", "text/plain", None).is_none());
+        assert!(store.history("", 10).expect("listed").is_empty());
+
+        control.set_backend(HistoryBackend::Compass, None);
+        assert!(matches!(
+            record_if_monitoring(&store, &control, b"compass's", "text/plain", None),
+            Some(Ok(Decision::Inserted { .. }))
+        ));
+        assert_eq!(store.history("", 10).expect("listed").len(), 1);
+    }
+
+    #[test]
+    fn a_backend_switch_updates_the_status_without_contents() {
+        let control = Control::new(&Settings::default());
+        control.set_backend(HistoryBackend::Tuna, None);
+        let status = control.status();
+        assert_eq!(status.backend, Some(ClipboardBackend::Tuna));
+        assert!(status.capturing, "Tuna serves the history itself");
+        assert_eq!(status.capture_problem, None);
+
+        control.set_capture(
+            ClipboardBackend::DataControl {
+                protocol: Some("ext_data_control_manager_v1".to_owned()),
+            },
+            Some("the compositor stopped sending clipboard changes".to_owned()),
+        );
+        assert_eq!(
+            control.status().backend,
+            Some(ClipboardBackend::Tuna),
+            "the Compass watcher is not the backend while Tuna is"
+        );
+
+        control.set_backend(HistoryBackend::Compass, None);
+        assert_eq!(
+            control.status().backend,
+            Some(ClipboardBackend::DataControl {
+                protocol: Some("ext_data_control_manager_v1".to_owned()),
+            }),
+            "the Compass watcher's last state is restored"
+        );
+    }
+
+    struct FakeHistory {
+        present: bool,
+        enabled: bool,
+        answer: Result<bool, HistoryError>,
+    }
+
+    impl HistoryProbe for FakeHistory {
+        async fn service_present(&self) -> bool {
+            self.present
+        }
+
+        async fn is_enabled(&self) -> bool {
+            self.enabled
+        }
+
+        async fn granted(&self) -> Result<bool, HistoryError> {
+            match &self.answer {
+                Ok(granted) => Ok(*granted),
+                Err(HistoryError::NotAllowed) => Err(HistoryError::NotAllowed),
+                Err(HistoryError::Disabled) => Err(HistoryError::Disabled),
+                Err(HistoryError::Unavailable) => Err(HistoryError::Unavailable),
+                Err(HistoryError::Locked) => Err(HistoryError::Locked),
+                Err(_) => Err(HistoryError::Locked),
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn the_probe_asks_owner_enabled_then_access_in_order() {
+        let absent = FakeHistory {
+            present: false,
+            enabled: true,
+            answer: Ok(true),
+        };
+        assert_eq!(
+            probe_history(&absent).await,
+            Probed {
+                present: false,
+                enabled: false,
+                access: Access::FallBack
+            }
+        );
+        let off = FakeHistory {
+            present: true,
+            enabled: false,
+            answer: Ok(true),
+        };
+        assert_eq!(
+            probe_history(&off).await,
+            Probed {
+                present: true,
+                enabled: false,
+                access: Access::FallBack
+            }
+        );
+        let denied = FakeHistory {
+            present: true,
+            enabled: true,
+            answer: Err(HistoryError::NotAllowed),
+        };
+        assert_eq!(probe_history(&denied).await.access, Access::FallBack);
+        let locked = FakeHistory {
+            present: true,
+            enabled: true,
+            answer: Err(HistoryError::Locked),
+        };
+        assert_eq!(probe_history(&locked).await.access, Access::Transient);
+        let granted = FakeHistory {
+            present: true,
+            enabled: true,
+            answer: Ok(true),
+        };
+        assert_eq!(probe_history(&granted).await.access, Access::Granted);
     }
 }

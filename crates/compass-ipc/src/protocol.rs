@@ -1788,6 +1788,10 @@ pub enum ClipboardBackend {
     },
     /// The Compass GNOME Shell extension's `ClipboardChanged` signal.
     ShellExtension,
+    /// Tuna Desktop's shell clipboard history. Compass does not record
+    /// copies itself while this is the backend; the shell's history is the
+    /// only one, and its privacy rules apply.
+    Tuna,
 }
 
 /// The state of the history database in the running engine. (v26.)
