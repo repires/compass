@@ -154,6 +154,7 @@ fails to compile until it says what it expects.
 | Soft Reboot System | asks to confirm; then hides; calls engine.powered | `every_builtin_command_does_something_from_root_search` |
 | Script Permissions | opens Grants | `every_builtin_command_does_something_from_root_search` |
 | AI Models | opens AiModels; calls engine.ai_model_asks | `every_builtin_command_does_something_from_root_search` |
+| AI Search | opens AiSearch | `every_builtin_command_does_something_from_root_search` |
 | Calculator History | opens Calculator | `every_builtin_command_does_something_from_root_search` |
 | Refresh Exchange Rates | HUD "Rates successfully refreshed"; hides | `every_builtin_command_does_something_from_root_search` |
 | Now Playing | opens NowPlaying | `every_builtin_command_does_something_from_root_search` |
@@ -248,6 +249,8 @@ fails to compile until it says what it expects.
 | Raycast Store › Show details | opens StoreDetail | `every_action_in_a_builtin_views_panel_does_something` |
 | Script Permissions › Revoke permissions | changes Grants; calls engine.grants | `every_action_in_a_builtin_views_panel_does_something` |
 | AI Models › Refresh | calls engine.ai_model_asks | `every_action_in_a_builtin_views_panel_does_something` |
+| AI Search › Rebuild Index | changes AiSearch; calls engine.ai_search_asks | `every_action_in_a_builtin_views_panel_does_something` |
+| AI Search › Delete Index | changes AiSearch; calls engine.ai_search_deletes | `every_action_in_a_builtin_views_panel_does_something` |
 | Calculator History › Pin entry | changes Calculator; calls engine.calculator_edits | `every_action_in_a_builtin_views_panel_does_something` |
 | Calculator History › Copy answer | opens Root; HUD "Copied to clipboard"; hides; copies | `every_action_in_a_builtin_views_panel_does_something` |
 | Calculator History › Copy question | opens Root; HUD "Copied to clipboard"; hides; copies | `every_action_in_a_builtin_views_panel_does_something` |
@@ -399,56 +402,62 @@ sidebar page, so a control is audited without anyone naming it.
 | Commands › Changed("providers.clipboard.preferences.monitoring", Bool(false)) | changes Settings; calls engine.settings_set | `every_control_in_the_settings_view_does_something` |
 | Commands › Changed("providers.clipboard.preferences.preserveTagged", Bool(false)) | changes Settings; calls engine.settings_set | `every_control_in_the_settings_view_does_something` |
 | Commands › Changed("providers.commands.entrypoints.browse-apps.preferences.showHidden", Bool(true)) | changes Settings; calls engine.settings_set | `every_control_in_the_settings_view_does_something` |
-| Commands › Changed("providers.commands.entrypoints.browse-apps.preferences.sortAlphabetically", Bool(false)) | changes Settings; calls engine.settings_set | `every_control_in_the_settings_view_does_something` |
-| Commands › Changed("providers.core.entrypoints.search-emojis.preferences.defaultAction", String("paste")) | changes Settings; calls engine.settings_set | `every_control_in_the_settings_view_does_something` |
-| Commands › Changed("providers.power.entrypoints.hibernate.preferences.confirm", Bool(false)) | changes Settings; calls engine.settings_set | `every_control_in_the_settings_view_does_something` |
-| Commands › Changed("providers.power.entrypoints.lock.preferences.confirm", Bool(true)) | changes Settings; calls engine.settings_set | `every_control_in_the_settings_view_does_something` |
 | Commands › Changed("providers.power.entrypoints.logout.preferences.confirm", Bool(false)) | changes Settings; calls engine.settings_set | `every_control_in_the_settings_view_does_something` |
 | Commands › Changed("providers.power.entrypoints.reboot.preferences.confirm", Bool(false)) | changes Settings; calls engine.settings_set | `every_control_in_the_settings_view_does_something` |
+| Commands › Changed("providers.power.entrypoints.sleep.preferences.confirm", Bool(false)) | changes Settings; calls engine.settings_set | `every_control_in_the_settings_view_does_something` |
 | Commands › Changed("providers.snippets.preferences.enabled", Bool(false)) | changes Settings; calls engine.settings_set | `every_control_in_the_settings_view_does_something` |
-| Commands › ItemToggled("commands:browse-fonts", false) | changes Settings; calls engine.root_edits; changes root settings | `every_control_in_the_settings_view_does_something` |
+| Commands › Changed("providers.snippets.preferences.undo", Bool(false)) | changes Settings; calls engine.settings_set | `every_control_in_the_settings_view_does_something` |
+| Commands › ItemToggled("commands:ai-search", false) | changes Settings; calls engine.root_edits; changes root settings | `every_control_in_the_settings_view_does_something` |
 | Commands › ItemToggled("commands:calculator-history", false) | changes Settings; calls engine.root_edits; changes root settings | `every_control_in_the_settings_view_does_something` |
 | Commands › ItemToggled("commands:clipboard-history", false) | changes Settings; calls engine.root_edits; changes root settings | `every_control_in_the_settings_view_does_something` |
+| Commands › ItemToggled("commands:create-extension", false) | changes Settings; calls engine.root_edits; changes root settings | `every_control_in_the_settings_view_does_something` |
+| Commands › ItemToggled("commands:create-shortcut", false) | changes Settings; calls engine.root_edits; changes root settings | `every_control_in_the_settings_view_does_something` |
 | Commands › ItemToggled("commands:create-snippet", false) | changes Settings; calls engine.root_edits; changes root settings | `every_control_in_the_settings_view_does_something` |
+| Commands › ItemToggled("commands:hibernate", false) | changes Settings; calls engine.root_edits; changes root settings | `every_control_in_the_settings_view_does_something` |
 | Commands › ItemToggled("commands:inspect-local-storage", false) | changes Settings; calls engine.root_edits; changes root settings | `every_control_in_the_settings_view_does_something` |
 | Commands › ItemToggled("commands:list-extensions", false) | changes Settings; calls engine.root_edits; changes root settings | `every_control_in_the_settings_view_does_something` |
-| Commands › ItemToggled("commands:next-track", false) | changes Settings; calls engine.root_edits; changes root settings | `every_control_in_the_settings_view_does_something` |
+| Commands › ItemToggled("commands:lock", false) | changes Settings; calls engine.root_edits; changes root settings | `every_control_in_the_settings_view_does_something` |
+| Commands › ItemToggled("commands:manage-snippets", false) | changes Settings; calls engine.root_edits; changes root settings | `every_control_in_the_settings_view_does_something` |
+| Commands › ItemToggled("commands:now-playing", false) | changes Settings; calls engine.root_edits; changes root settings | `every_control_in_the_settings_view_does_something` |
 | Commands › ItemToggled("commands:oauth-token-store", false) | changes Settings; calls engine.root_edits; changes root settings | `every_control_in_the_settings_view_does_something` |
 | Commands › ItemToggled("commands:open-agent", false) | changes Settings; calls engine.root_edits; changes root settings | `every_control_in_the_settings_view_does_something` |
-| Commands › ItemToggled("commands:power-off", false) | changes Settings; calls engine.root_edits; changes root settings | `every_control_in_the_settings_view_does_something` |
-| Commands › ItemToggled("commands:raycast-store", false) | changes Settings; calls engine.root_edits; changes root settings | `every_control_in_the_settings_view_does_something` |
-| Commands › ItemToggled("commands:refresh-apps", false) | changes Settings; calls engine.root_edits; changes root settings | `every_control_in_the_settings_view_does_something` |
 | Commands › ItemToggled("commands:reload-scripts", false) | changes Settings; calls engine.root_edits; changes root settings | `every_control_in_the_settings_view_does_something` |
 | Commands › ItemToggled("commands:run-program", false) | changes Settings; calls engine.root_edits; changes root settings | `every_control_in_the_settings_view_does_something` |
 | Commands › ItemToggled("commands:script-permissions", false) | changes Settings; calls engine.root_edits; changes root settings | `every_control_in_the_settings_view_does_something` |
 | Commands › ItemToggled("commands:search-builtin-icons", false) | changes Settings; calls engine.root_edits; changes root settings | `every_control_in_the_settings_view_does_something` |
 | Commands › ItemToggled("commands:search-emojis", false) | changes Settings; calls engine.root_edits; changes root settings | `every_control_in_the_settings_view_does_something` |
+| Commands › ItemToggled("commands:search-files", false) | changes Settings; calls engine.root_edits; changes root settings | `every_control_in_the_settings_view_does_something` |
 | Commands › ItemToggled("commands:set-default-browser", false) | changes Settings; calls engine.root_edits; changes root settings | `every_control_in_the_settings_view_does_something` |
-| Commands › ItemToggled("commands:soft-reboot", false) | changes Settings; calls engine.root_edits; changes root settings | `every_control_in_the_settings_view_does_something` |
+| Commands › ItemToggled("commands:set-default-terminal", false) | changes Settings; calls engine.root_edits; changes root settings | `every_control_in_the_settings_view_does_something` |
+| Commands › ItemToggled("commands:set-theme", false) | changes Settings; calls engine.root_edits; changes root settings | `every_control_in_the_settings_view_does_something` |
+| Commands › ItemToggled("commands:settings", false) | changes Settings; calls engine.root_edits; changes root settings | `every_control_in_the_settings_view_does_something` |
 | Commands › ItemToggled("commands:sponsor", false) | changes Settings; calls engine.root_edits; changes root settings | `every_control_in_the_settings_view_does_something` |
+| Commands › ItemToggled("commands:store", false) | changes Settings; calls engine.root_edits; changes root settings | `every_control_in_the_settings_view_does_something` |
 | Commands › ItemToggled("commands:suspend", false) | changes Settings; calls engine.root_edits; changes root settings | `every_control_in_the_settings_view_does_something` |
 | Commands › ItemToggled("commands:switch-windows", false) | changes Settings; calls engine.root_edits; changes root settings | `every_control_in_the_settings_view_does_something` |
-| Commands › ItemToggled("commands:switch-workspaces", false) | changes Settings; calls engine.root_edits; changes root settings | `every_control_in_the_settings_view_does_something` |
-| Commands › ItemToggled("commands:toggle-mute", false) | changes Settings; calls engine.root_edits; changes root settings | `every_control_in_the_settings_view_does_something` |
+| Commands › ItemToggled("commands:toggle-floating", false) | changes Settings; calls engine.root_edits; changes root settings | `every_control_in_the_settings_view_does_something` |
+| Commands › ItemToggled("commands:volume-100", false) | changes Settings; calls engine.root_edits; changes root settings | `every_control_in_the_settings_view_does_something` |
+| Commands › ItemToggled("commands:volume-25", false) | changes Settings; calls engine.root_edits; changes root settings | `every_control_in_the_settings_view_does_something` |
 | Commands › ItemToggled("commands:volume-75", false) | changes Settings; calls engine.root_edits; changes root settings | `every_control_in_the_settings_view_does_something` |
-| Commands › ItemToggled("commands:volume-down", false) | changes Settings; calls engine.root_edits; changes root settings | `every_control_in_the_settings_view_does_something` |
 | Commands › ItemToggled("commands:volume-up", false) | changes Settings; calls engine.root_edits; changes root settings | `every_control_in_the_settings_view_does_something` |
 | Commands › ProviderToggled("commands", false) | changes Settings; calls engine.providers_set; changes root settings | `every_control_in_the_settings_view_does_something` |
-| Commands › Record(Item("commands:browse-fonts")) | changes Settings | `every_control_in_the_settings_view_does_something` |
+| Commands › Record(Item("commands:ai-search")) | changes Settings | `every_control_in_the_settings_view_does_something` |
 | Commands › Record(Item("commands:calculator-history")) | changes Settings | `every_control_in_the_settings_view_does_something` |
 | Commands › Record(Item("commands:clipboard-history")) | changes Settings | `every_control_in_the_settings_view_does_something` |
+| Commands › Record(Item("commands:create-extension")) | changes Settings | `every_control_in_the_settings_view_does_something` |
 | Commands › Record(Item("commands:create-shortcut")) | changes Settings | `every_control_in_the_settings_view_does_something` |
 | Commands › Record(Item("commands:create-snippet")) | changes Settings | `every_control_in_the_settings_view_does_something` |
+| Commands › Record(Item("commands:hibernate")) | changes Settings | `every_control_in_the_settings_view_does_something` |
 | Commands › Record(Item("commands:inspect-local-storage")) | changes Settings | `every_control_in_the_settings_view_does_something` |
 | Commands › Record(Item("commands:list-extensions")) | changes Settings | `every_control_in_the_settings_view_does_something` |
-| Commands › Record(Item("commands:logout")) | changes Settings | `every_control_in_the_settings_view_does_something` |
+| Commands › Record(Item("commands:lock")) | changes Settings | `every_control_in_the_settings_view_does_something` |
+| Commands › Record(Item("commands:manage-snippets")) | changes Settings | `every_control_in_the_settings_view_does_something` |
 | Commands › Record(Item("commands:next-track")) | changes Settings | `every_control_in_the_settings_view_does_something` |
 | Commands › Record(Item("commands:now-playing")) | changes Settings | `every_control_in_the_settings_view_does_something` |
 | Commands › Record(Item("commands:oauth-token-store")) | changes Settings | `every_control_in_the_settings_view_does_something` |
 | Commands › Record(Item("commands:open-agent")) | changes Settings | `every_control_in_the_settings_view_does_something` |
 | Commands › Record(Item("commands:open-config-file")) | changes Settings | `every_control_in_the_settings_view_does_something` |
 | Commands › Record(Item("commands:power-off")) | changes Settings | `every_control_in_the_settings_view_does_something` |
-| Commands › Record(Item("commands:raycast-store")) | changes Settings | `every_control_in_the_settings_view_does_something` |
 | Commands › Record(Item("commands:refresh-apps")) | changes Settings | `every_control_in_the_settings_view_does_something` |
 | Commands › Record(Item("commands:reload-scripts")) | changes Settings | `every_control_in_the_settings_view_does_something` |
 | Commands › Record(Item("commands:run-program")) | changes Settings | `every_control_in_the_settings_view_does_something` |
@@ -457,17 +466,20 @@ sidebar page, so a control is audited without anyone naming it.
 | Commands › Record(Item("commands:search-emojis")) | changes Settings | `every_control_in_the_settings_view_does_something` |
 | Commands › Record(Item("commands:search-files")) | changes Settings | `every_control_in_the_settings_view_does_something` |
 | Commands › Record(Item("commands:set-default-browser")) | changes Settings | `every_control_in_the_settings_view_does_something` |
+| Commands › Record(Item("commands:set-default-terminal")) | changes Settings | `every_control_in_the_settings_view_does_something` |
+| Commands › Record(Item("commands:set-theme")) | changes Settings | `every_control_in_the_settings_view_does_something` |
+| Commands › Record(Item("commands:settings")) | changes Settings | `every_control_in_the_settings_view_does_something` |
 | Commands › Record(Item("commands:sleep")) | changes Settings | `every_control_in_the_settings_view_does_something` |
-| Commands › Record(Item("commands:soft-reboot")) | changes Settings | `every_control_in_the_settings_view_does_something` |
 | Commands › Record(Item("commands:sponsor")) | changes Settings | `every_control_in_the_settings_view_does_something` |
+| Commands › Record(Item("commands:store")) | changes Settings | `every_control_in_the_settings_view_does_something` |
 | Commands › Record(Item("commands:suspend")) | changes Settings | `every_control_in_the_settings_view_does_something` |
 | Commands › Record(Item("commands:switch-windows")) | changes Settings | `every_control_in_the_settings_view_does_something` |
 | Commands › Record(Item("commands:switch-workspaces")) | changes Settings | `every_control_in_the_settings_view_does_something` |
 | Commands › Record(Item("commands:toggle-floating")) | changes Settings | `every_control_in_the_settings_view_does_something` |
 | Commands › Record(Item("commands:toggle-mute")) | changes Settings | `every_control_in_the_settings_view_does_something` |
+| Commands › Record(Item("commands:volume-100")) | changes Settings | `every_control_in_the_settings_view_does_something` |
 | Commands › Record(Item("commands:volume-25")) | changes Settings | `every_control_in_the_settings_view_does_something` |
 | Commands › Record(Item("commands:volume-75")) | changes Settings | `every_control_in_the_settings_view_does_something` |
-| Commands › Record(Item("commands:volume-down")) | changes Settings | `every_control_in_the_settings_view_does_something` |
 | Commands › Record(Item("commands:volume-up")) | changes Settings | `every_control_in_the_settings_view_does_something` |
 | Shortcuts › ItemToggled("shortcuts:sct-docs", false) | changes Settings; calls engine.root_edits; changes root settings | `every_control_in_the_settings_view_does_something` |
 | Shortcuts › ItemToggled("shortcuts:sct-news", false) | changes Settings; calls engine.root_edits; changes root settings | `every_control_in_the_settings_view_does_something` |

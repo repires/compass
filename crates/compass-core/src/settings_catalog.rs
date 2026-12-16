@@ -776,7 +776,7 @@ pub fn catalog() -> Vec<Setting> {
 
 /// The local-AI settings (#531), on the Advanced page: all off, and the
 /// remote opt-in worded as the owner approved it on #483.
-fn ai_settings() -> [Setting; 5] {
+fn ai_settings() -> [Setting; 6] {
     use serde_json::json;
     let section = "AI";
     [
@@ -812,6 +812,13 @@ fn ai_settings() -> [Setting; 5] {
                 "The coding agent Ask Agent opens, with your search as its prompt, and AI features hand work to. None hides the agent commands. On Tuna Desktop, or with Agents installed, their setting is used instead.",
             )
             .kind(Kind::Choice(AGENT_CHOICES.to_vec()), json!("")),
+        Setting::new("ai.search_folders", core(CorePage::Advanced), section)
+            .label(
+                "AI Search folders",
+                "AI Search reads only these folders, never your clipboard or windows. Separate folders with a colon (:).",
+            )
+            .kind(Kind::Paths, json!([]))
+            .placeholder("~/Documents:~/Notes"),
     ]
 }
 
@@ -1037,6 +1044,12 @@ mod tests {
         assert_eq!(config.ai().endpoint(), Some("http://localhost:11434"));
         assert_eq!(config.ai().default_model(), Some("qwen3:8b"));
         assert!(!config.ai().allow_remote());
+        assert!(
+            config.ai().search_folders().is_empty(),
+            "AI Search reads nothing until told"
+        );
+        apply(&mut config, "ai.search_folders", json!(["~/Notes", " "])).unwrap();
+        assert_eq!(config.ai().search_folders(), ["~/Notes"]);
         apply(&mut config, "ai.endpoint", json!("  ")).unwrap();
         assert_eq!(
             config.ai().endpoint(),

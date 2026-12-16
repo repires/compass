@@ -81,6 +81,9 @@ pub enum CommandKind {
     ScriptPermissions,
     /// The local AI endpoint's status and models, and the default model (#531).
     AiModels,
+    /// Questions about the person's own documents, answered by their local
+    /// model with links to the documents (#483).
+    AiSearch,
     /// Browse, pin and remove past calculations.
     CalculatorHistory,
     /// Fetch the calculator's exchange rates now (`refresh-rates`).
@@ -362,6 +365,22 @@ pub const BUILTIN_COMMANDS: &[BuiltinCommand] = &[
             "llama",
             "lemonade",
             "lm studio",
+        ],
+        icon: "stars",
+    },
+    BuiltinCommand {
+        kind: CommandKind::AiSearch,
+        entrypoint: "ai-search",
+        title: "AI Search",
+        subtitle: "Ask your local model about your documents",
+        keywords: &[
+            "ai",
+            "ask",
+            "documents",
+            "notes",
+            "question",
+            "local",
+            "llm",
         ],
         icon: "stars",
     },
@@ -692,6 +711,7 @@ impl CommandKind {
             | Self::ExtensionStore
             | Self::ScriptPermissions
             | Self::AiModels
+            | Self::AiSearch
             | Self::SearchTray
             | Self::OpenSettings
             | Self::Compass(_) => Tile::Accent,

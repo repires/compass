@@ -51,6 +51,7 @@ use crate::scroll::scrollable;
 mod a11y;
 mod agent;
 mod ai_models;
+mod ai_search;
 mod apps;
 mod calculator;
 mod clipboard;
@@ -308,6 +309,8 @@ enum Page {
     Grants(crate::grants_page::GrantsPage),
     /// AI Models.
     AiModels(crate::ai_models_page::AiModelsPage),
+    /// AI Search.
+    AiSearch(crate::ai_search_page::AiSearchPage),
     /// Search Tray.
     Tray(crate::tray_page::TrayPage),
     /// Browse Apps, Set Default Browser or Set Default Terminal.
@@ -1169,6 +1172,12 @@ impl LauncherApp {
             | Message::AiModelsQueryChanged(_)
             | Message::AiModelSelected(_)
             | Message::AiDefaultModelSet(_) => self.ai_models_message(message),
+            Message::AiSearchQueryChanged(_)
+            | Message::AiSearchAnswered { .. }
+            | Message::AiSearchSelected(_)
+            | Message::AiSearchSourceOpened(_)
+            | Message::AiSearchIndexDeleted(_)
+            | Message::AiSearchIndexRebuilt(_) => self.ai_search_message(message),
             Message::TrayItemsLoaded(_)
             | Message::TrayMenuLoaded { .. }
             | Message::TrayQueryChanged(_)

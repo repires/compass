@@ -282,6 +282,11 @@ impl LauncherApp {
                 &page.query,
                 Some(Message::AiModelsQueryChanged as OnInput),
             ),
+            Page::AiSearch(page) => (
+                crate::ai_search_page::PLACEHOLDER,
+                &page.query,
+                Some(Message::AiSearchQueryChanged as OnInput),
+            ),
             Page::Tray(page) => (
                 if page.menu_key().is_some() {
                     crate::tray_page::MENU_PLACEHOLDER
@@ -474,6 +479,8 @@ impl LauncherApp {
             self.grants_body(page)
         } else if let Page::AiModels(page) = &self.page {
             self.ai_models_body(page)
+        } else if let Page::AiSearch(page) = &self.page {
+            self.ai_search_body(page)
         } else if let Page::Tray(page) = &self.page {
             self.tray_body(page)
         } else if let Page::Apps(page) = &self.page {

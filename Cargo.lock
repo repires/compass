@@ -1061,12 +1061,15 @@ dependencies = [
 name = "compass-ai"
 version = "0.30.2"
 dependencies = [
+ "compass-sqlcipher-sys",
  "eventsource-stream",
  "futures-executor",
  "futures-util",
+ "ignore",
  "proptest",
  "serde",
  "serde_json",
+ "tempfile",
  "thiserror 2.0.20",
  "tiny_http",
  "ureq",

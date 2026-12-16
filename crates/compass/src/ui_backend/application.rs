@@ -217,6 +217,18 @@ impl ApplicationBackend for DaemonBackend {
         Box::pin(crate::ai::models_for_ui())
     }
 
+    fn ai_search(
+        &self,
+        question: String,
+        rebuild: bool,
+    ) -> BackendFuture<'_, compass_ui::backend::AiSearchAnswer> {
+        Box::pin(crate::ai::search_for_ui(question, rebuild))
+    }
+
+    fn delete_ai_search_index(&self) -> BackendFuture<'_, ()> {
+        Box::pin(crate::ai::delete_search_index_for_ui())
+    }
+
     fn link_command_grant(&self, id: String, remember: bool) -> BackendFuture<'_, bool> {
         self.link_command_grant(id, remember)
     }

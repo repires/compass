@@ -311,6 +311,23 @@ pub enum Message {
     AiModelSelected(usize),
     /// The default model was kept, by its id, or could not be.
     AiDefaultModelSet(Result<String, String>),
+    /// AI Search's question changed; nothing is asked until Enter.
+    AiSearchQueryChanged(String),
+    /// The engine's answer to AI Search question `generation`.
+    AiSearchAnswered {
+        /// Which question it answers; an older one is dropped.
+        generation: u64,
+        /// The answer and its sources, or why there are none.
+        result: Result<crate::backend::AiSearchAnswer, String>,
+    },
+    /// A source row was clicked, by position.
+    AiSearchSelected(usize),
+    /// A source was opened, or could not be.
+    AiSearchSourceOpened(Result<(), String>),
+    /// The AI Search index was deleted, or could not be.
+    AiSearchIndexDeleted(Result<(), String>),
+    /// The AI Search index was built again, or could not be.
+    AiSearchIndexRebuilt(Result<(), String>),
     /// The uninstall dialog was answered: `true` uninstalls.
     StoreConfirmAnswered(bool),
     /// Whether a link's command may run without asking. The check carries
