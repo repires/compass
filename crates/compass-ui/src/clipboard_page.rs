@@ -4,10 +4,7 @@
 //! selected after a reload, whether content can be copied back as text,
 //! what a row's subtitle says — is testable without a window.
 
-use crate::backend::{
-    ClipboardContent, ClipboardDetail, ClipboardMonitoring, ClipboardRow, ClipboardRowKind,
-    HistoryNotice,
-};
+use crate::backend::{ClipboardContent, ClipboardDetail, ClipboardRow, ClipboardRowKind};
 
 /// How many entries one request asks for.
 pub const PAGE_SIZE: u32 = 100;
@@ -238,6 +235,33 @@ pub fn detail_fields(info: &ClipboardDetail) -> Vec<(&'static str, String)> {
         fields.push(("Keywords", info.keywords.clone()));
     }
     fields
+}
+
+/// Whether copies are being recorded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ClipboardMonitoring {
+    /// Whether the engine can record copies on this desktop at all.
+    pub supported: bool,
+    /// Whether it is recording them.
+    pub enabled: bool,
+    /// What to say about a desktop that keeps its own clipboard history.
+    /// `None` where the engine keeps the history itself.
+    pub notice: Option<HistoryNotice>,
+}
+
+/// What the view says about a desktop that keeps its own clipboard history.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HistoryNotice {
+    /// The desktop's history is the one shown; there is nothing to pause.
+    DesktopHistory,
+    /// The desktop has not shared its history, so the engine's own is shown.
+    /// Asking again shows the desktop's prompt.
+    NotShared,
+    /// The desktop's history is turned off in Settings, so the engine's own
+    /// is shown.
+    TurnedOff,
+    /// The desktop's history is hidden while the screen is locked.
+    Locked,
 }
 
 /// What the view says about monitoring (`handleMonitoringChanged`): the

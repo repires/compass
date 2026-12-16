@@ -1279,8 +1279,7 @@ pub trait ClipboardBackend: std::fmt::Debug + Send + Sync {
         Box::pin(async { Err(CLIPBOARD_NEEDS_ENGINE.to_owned()) })
     }
 
-    /// Asks the desktop again for its own clipboard history after it was
-    /// refused, answering with the state afterwards.
+    /// Asks the desktop again for its own clipboard history.
     fn clipboard_ask_again(&self) -> BackendFuture<'_, ClipboardMonitoring> {
         Box::pin(async { Err(CLIPBOARD_NEEDS_ENGINE.to_owned()) })
     }
@@ -1309,32 +1308,7 @@ pub struct ClipboardDetail {
     pub keywords: String,
 }
 
-/// Whether copies are being recorded.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ClipboardMonitoring {
-    /// Whether the engine can record copies on this desktop at all.
-    pub supported: bool,
-    /// Whether it is recording them.
-    pub enabled: bool,
-    /// What to say about a desktop that keeps its own clipboard history.
-    /// `None` where the engine keeps the history itself.
-    pub notice: Option<HistoryNotice>,
-}
-
-/// What the view says about a desktop that keeps its own clipboard history.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum HistoryNotice {
-    /// The desktop's history is the one shown; there is nothing to pause.
-    DesktopHistory,
-    /// The desktop has not shared its history, so the engine's own is shown.
-    /// Asking again shows the desktop's prompt.
-    NotShared,
-    /// The desktop's history is turned off in Settings, so the engine's own
-    /// is shown.
-    TurnedOff,
-    /// The desktop's history is hidden while the screen is locked.
-    Locked,
-}
+pub use crate::clipboard_page::{ClipboardMonitoring, HistoryNotice};
 
 /// One open window, as the switcher draws it.
 #[derive(Debug, Clone, PartialEq, Eq)]
