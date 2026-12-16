@@ -519,6 +519,19 @@ fn all_requests() -> Vec<Request> {
             prompt: None,
             consent: compass_ipc::AgentConsent::Always,
         },
+        Request::ListSearchProviders,
+        Request::SearchProviders {
+            query: "quarterly report".into(),
+        },
+        Request::ActivateSearchProviderResult {
+            provider_id: "org.tunaos.letters".into(),
+            result_id: "doc-1".into(),
+            terms: vec!["quarterly".into(), "report".into()],
+        },
+        Request::LaunchSearchProvider {
+            provider_id: "org.tunaos.letters".into(),
+            terms: vec!["quarterly".into()],
+        },
     ]
 }
 
@@ -1162,6 +1175,27 @@ fn all_responses() -> Vec<Response> {
             program: "claude".into(),
             name: "Claude Code".into(),
         },
+        Response::SearchProviders {
+            providers: vec![compass_ipc::SearchProviderSummary {
+                id: "org.tunaos.letters".into(),
+                desktop_id: Some("org.tunaos.letters.desktop".into()),
+                enabled: true,
+            }],
+        },
+        Response::SearchProviderResults {
+            groups: vec![compass_ipc::SearchProviderGroup {
+                provider_id: "org.tunaos.letters".into(),
+                desktop_id: Some("org.tunaos.letters.desktop".into()),
+                results: vec![compass_ipc::SearchProviderHit {
+                    id: "doc-1".into(),
+                    name: "Quarterly Report".into(),
+                    description: Some("~/Documents/report.odt".into()),
+                    icon: Some(compass_ipc::SearchProviderIcon::Themed(
+                        "x-office-document".into(),
+                    )),
+                }],
+            }],
+        },
     ]
 }
 
@@ -1301,6 +1335,10 @@ fn request_variants_are_exhaustive() {
             | Request::BrowserFocusWait { .. }
             | Request::DefaultAgent
             | Request::RunAgent { .. }
+            | Request::ListSearchProviders
+            | Request::SearchProviders { .. }
+            | Request::ActivateSearchProviderResult { .. }
+            | Request::LaunchSearchProvider { .. }
             | Request::WindowOutcome(_) => {}
         }
     }
@@ -1375,6 +1413,8 @@ fn response_variants_are_exhaustive() {
             | Response::BrowserFocus { .. }
             | Response::DefaultAgent { .. }
             | Response::AgentConsentNeeded { .. }
+            | Response::SearchProviders { .. }
+            | Response::SearchProviderResults { .. }
             | Response::Window(_) => {}
         }
     }

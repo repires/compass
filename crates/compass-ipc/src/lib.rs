@@ -67,7 +67,8 @@ pub use protocol::{
     MediaPlayerAction, MediaPlayerEntry, OAuthTokenSetEntry, OpenerEntry, PROTOCOL_VERSION,
     PreferenceField, PreferenceFieldKind, ProtocolError, QueryHit, Request, RequestEnvelope,
     Response, ResponseEnvelope, RhaiScriptEntry, RootItemEdit, ScriptArgumentEntry, ScriptEntry,
-    ScriptGrantEntry, ShortcutEntry, SnippetEntry, StoreDetail, StoreEntry, StoreKind,
+    ScriptGrantEntry, SearchProviderGroup, SearchProviderHit, SearchProviderIcon,
+    SearchProviderSummary, ShortcutEntry, SnippetEntry, StoreDetail, StoreEntry, StoreKind,
     TrayItemInfo, TrayMenuEntry, UpdateOffer, WindowCommand, WindowInfo, WindowManagerCapabilities,
     WindowOutcome, WindowToggle, WorkspaceApp, WorkspaceEntry, long_poll_deadline,
 };
