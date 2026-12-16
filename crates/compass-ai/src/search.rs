@@ -189,7 +189,7 @@ impl Index {
                 .prepare("INSERT INTO passages (content, path, title) VALUES (?1, ?2, ?3)")
                 .map_err(|err| index_error(&err))?;
             for path in documents(folders, exclude) {
-                let Ok(text) = fs::read_to_string(&path) else {
+                let Some(text) = read_document(&path) else {
                     continue;
                 };
                 let title = path
@@ -393,6 +393,17 @@ fn is_document(path: &Path) -> bool {
         });
     text && fs::symlink_metadata(path)
         .is_ok_and(|meta| meta.is_file() && meta.len() <= MAX_FILE_BYTES)
+}
+
+/// A document's text, read no further than [`MAX_FILE_BYTES`]: a file that
+/// grew after the walk sized it is cut short rather than read whole. `None`
+/// when it cannot be read or is not UTF-8.
+fn read_document(path: &Path) -> Option<String> {
+    use std::io::Read as _;
+    let file = fs::OpenOptions::new().read(true).open(path).ok()?;
+    let mut text = String::new();
+    file.take(MAX_FILE_BYTES).read_to_string(&mut text).ok()?;
+    Some(text)
 }
 
 /// The folders as the index records them.
