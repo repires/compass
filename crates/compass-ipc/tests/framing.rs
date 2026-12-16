@@ -509,6 +509,15 @@ fn all_requests() -> Vec<Request> {
         Request::BrowserFocusWait {
             browser_id: "org.mozilla.firefox".into(),
         },
+        Request::DefaultAgent,
+        Request::RunAgent {
+            prompt: Some("-p why is CI red? \"quoted\" 'single' ünïcode".into()),
+            consent: compass_ipc::AgentConsent::Remembered,
+        },
+        Request::RunAgent {
+            prompt: None,
+            consent: compass_ipc::AgentConsent::Always,
+        },
         Request::ListSearchProviders,
         Request::SearchProviders {
             query: "quarterly report".into(),
@@ -1148,6 +1157,17 @@ fn all_responses() -> Vec<Response> {
         }),
         Response::BrowserFocus { tab_id: Some(7) },
         Response::BrowserFocus { tab_id: None },
+        Response::DefaultAgent {
+            agent: Some(compass_ipc::AgentInfo {
+                id: "claude".into(),
+                name: "Claude Code".into(),
+            }),
+        },
+        Response::DefaultAgent { agent: None },
+        Response::AgentConsentNeeded {
+            program: "claude".into(),
+            name: "Claude Code".into(),
+        },
         Response::SearchProviders {
             providers: vec![compass_ipc::SearchProviderSummary {
                 id: "org.tunaos.letters".into(),
@@ -1305,6 +1325,8 @@ fn request_variants_are_exhaustive() {
             | Request::ClipboardStatus
             | Request::BrowserTabs { .. }
             | Request::BrowserFocusWait { .. }
+            | Request::DefaultAgent
+            | Request::RunAgent { .. }
             | Request::ListSearchProviders
             | Request::SearchProviders { .. }
             | Request::ActivateSearchProviderResult { .. }
@@ -1381,6 +1403,8 @@ fn response_variants_are_exhaustive() {
             | Response::LoginStart { .. }
             | Response::ClipboardStatus(_)
             | Response::BrowserFocus { .. }
+            | Response::DefaultAgent { .. }
+            | Response::AgentConsentNeeded { .. }
             | Response::SearchProviders { .. }
             | Response::SearchProviderResults { .. }
             | Response::Window(_) => {}

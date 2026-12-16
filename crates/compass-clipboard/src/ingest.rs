@@ -179,9 +179,11 @@ fn is_text_mime(mime: &str) -> bool {
 /// no scheme. This is parsing, not validation — enough to tell `file` from
 /// `https` from "just words".
 fn scheme_of(text: &str) -> &str {
-    let end = text
-        .find(':')
-        .filter(|colon| *colon > 0 && text[..*colon].chars().all(is_scheme_char));
+    let end = text.find(':').filter(|colon| {
+        *colon > 0
+            && text.starts_with(|ch: char| ch.is_ascii_alphabetic())
+            && text[..*colon].chars().all(is_scheme_char)
+    });
     match end {
         Some(colon) => &text[..colon],
         None => "",
@@ -498,5 +500,12 @@ mod tests {
         );
         assert_eq!(url_host(b"not a url"), None);
         assert_eq!(url_host(b"file:///etc/hosts"), None);
+    }
+
+    #[test]
+    fn a_scheme_starts_with_a_letter() {
+        assert_eq!(scheme_of("-opt:rest"), "");
+        assert_eq!(scheme_of("1a:rest"), "");
+        assert_eq!(scheme_of("https://example.com"), "https");
     }
 }

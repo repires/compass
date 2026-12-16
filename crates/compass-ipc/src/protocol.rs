@@ -112,12 +112,14 @@ use serde::{Deserialize, Serialize};
 /// ([`Request::LinkCommandGrant`], [`Response::LinkCommandGrant`]); version 28,
 /// the browser host's tab relay ([`Request::BrowserTabs`],
 /// [`Request::BrowserFocusWait`], [`Response::BrowserFocus`]); version 29,
-/// dynamic GNOME Shell `SearchProvider2` search, activation and settings
-/// ([`Request::ListSearchProviders`], [`Request::SearchProviders`],
-/// [`Request::ActivateSearchProviderResult`],
+/// the default coding agent ([`Request::DefaultAgent`],
+/// [`Request::RunAgent`], [`Response::DefaultAgent`],
+/// [`Response::AgentConsentNeeded`]); version 30, GNOME Shell `SearchProvider2`
+/// results from other applications ([`Request::ListSearchProviders`],
+/// [`Request::SearchProviders`], [`Request::ActivateSearchProviderResult`],
 /// [`Request::LaunchSearchProvider`], [`Response::SearchProviders`],
 /// [`Response::SearchProviderResults`]).
-pub const PROTOCOL_VERSION: u16 = 29;
+pub const PROTOCOL_VERSION: u16 = 30;
 
 /// How long the engine holds an [`Request::ExtensionView`] open waiting for a
 /// change before it answers with the version it has.
@@ -1143,17 +1145,30 @@ pub enum Request {
         /// The browser id this host serves.
         browser_id: String,
     },
+    /// The default coding agent, when one is chosen and installed on the
+    /// host. Answered with [`Response::DefaultAgent`]. (v29.)
+    DefaultAgent,
+    /// Opens the default coding agent on the host (its app, or its CLI in a
+    /// terminal), with `prompt` as its first prompt. Answered with
+    /// [`Response::Ack`] once it started, [`Response::AgentConsentNeeded`] when the person has
+    /// not allowed it, or an error. (v29.)
+    RunAgent {
+        /// What the person typed; `None` opens the agent with no prompt.
+        prompt: Option<String>,
+        /// What the person allowed.
+        consent: AgentConsent,
+    },
     /// Lists every discovered `org.gnome.Shell.SearchProvider2` provider and
-    /// whether it is enabled. Answered with [`Response::SearchProviders`]. (v29.)
+    /// whether it is enabled. Answered with [`Response::SearchProviders`]. (v30.)
     ListSearchProviders,
     /// Queries enabled `org.gnome.Shell.SearchProvider2` providers for
-    /// `query`. Answered with [`Response::SearchProviderResults`]. (v29.)
+    /// `query`. Answered with [`Response::SearchProviderResults`]. (v30.)
     SearchProviders {
         /// Raw search text.
         query: String,
     },
     /// Asks a `SearchProvider2` provider to open one of its results
-    /// (`ActivateResult`). Answered with [`Response::Ack`]. (v29.)
+    /// (`ActivateResult`). Answered with [`Response::Ack`]. (v30.)
     ActivateSearchProviderResult {
         /// The provider id that returned the hit.
         provider_id: String,
@@ -1163,13 +1178,35 @@ pub enum Request {
         terms: Vec<String>,
     },
     /// Asks a `SearchProvider2` provider to open its own search UI for
-    /// `terms` (`LaunchSearch`). Answered with [`Response::Ack`]. (v29.)
+    /// `terms` (`LaunchSearch`). Answered with [`Response::Ack`]. (v30.)
     LaunchSearchProvider {
         /// The provider id to open.
         provider_id: String,
         /// Search terms passed to the provider.
         terms: Vec<String>,
     },
+}
+
+/// What the person allowed a [`Request::RunAgent`]. (v29.)
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AgentConsent {
+    /// Nothing yet in this request: run only with an "Always Allow" kept from
+    /// before, else answer [`Response::AgentConsentNeeded`].
+    Remembered,
+    /// Allow Once: run this time.
+    Once,
+    /// Always Allow: keep the grant (listed and revocable in Script
+    /// Permissions), and run.
+    Always,
+}
+
+/// The default coding agent, in a [`Response::DefaultAgent`]. (v29.)
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentInfo {
+    /// Its id in `compass_core::agents`, e.g. `claude`.
+    pub id: String,
+    /// Its name, e.g. `Claude Code`.
+    pub name: String,
 }
 
 /// One tab a browser host reports to the engine.
@@ -1732,19 +1769,33 @@ pub enum Response {
         /// The tab to focus, when there is one.
         tab_id: Option<i64>,
     },
-    /// Answer to [`Request::ListSearchProviders`]. (v29.)
+    /// Answer to [`Request::ListSearchProviders`]. (v30.)
     SearchProviders {
         /// Discovered providers, sorted by id.
         providers: Vec<SearchProviderSummary>,
     },
-    /// Answer to [`Request::SearchProviders`]. (v29.)
+    /// Answer to [`Request::SearchProviders`]. (v30.)
     SearchProviderResults {
         /// Non-empty provider groups, in deterministic order.
         groups: Vec<SearchProviderGroup>,
     },
+    /// Answer to [`Request::DefaultAgent`]: `None` when no agent is chosen,
+    /// or its CLI is not installed. (v29.)
+    DefaultAgent {
+        /// The agent.
+        agent: Option<AgentInfo>,
+    },
+    /// Answer to a [`Request::RunAgent`] the person has not allowed yet: ask
+    /// them, then send it again with their answer. (v29.)
+    AgentConsentNeeded {
+        /// The program that would run, e.g. `claude`.
+        program: String,
+        /// The agent's name.
+        name: String,
+    },
 }
 
-/// Summary of one discovered `SearchProvider2` provider. (v29.)
+/// Summary of one discovered `SearchProvider2` provider. (v30.)
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SearchProviderSummary {
     /// File stem of `<id>.search-provider.ini`, e.g. `org.tunaos.letters`.
@@ -1755,7 +1806,7 @@ pub struct SearchProviderSummary {
     pub enabled: bool,
 }
 
-/// Icon reference for a `SearchProvider2` result. (v29.)
+/// Icon reference for a `SearchProvider2` result. (v30.)
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SearchProviderIcon {
     /// An icon name in the desktop icon theme.
@@ -1764,7 +1815,7 @@ pub enum SearchProviderIcon {
     File(String),
 }
 
-/// One result returned by a `SearchProvider2` provider. (v29.)
+/// One result returned by a `SearchProvider2` provider. (v30.)
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SearchProviderHit {
     /// Result id passed back to [`Request::ActivateSearchProviderResult`].
@@ -1777,7 +1828,7 @@ pub struct SearchProviderHit {
     pub icon: Option<SearchProviderIcon>,
 }
 
-/// One provider's results for [`Response::SearchProviderResults`]. (v29.)
+/// One provider's results for [`Response::SearchProviderResults`]. (v30.)
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SearchProviderGroup {
     /// The provider id (`<id>.search-provider.ini`).
