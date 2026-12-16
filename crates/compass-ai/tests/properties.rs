@@ -4,7 +4,7 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
 use compass_ai::agent::{Agent, default_agent, parse_gsettings_string};
 use compass_ai::locality::{check_addresses, is_loopback, precheck};
-use compass_ai::{Creativity, Endpoint, Reach, sse, temperature_for};
+use compass_ai::{Creativity, Endpoint, Reach, search, sse, temperature_for};
 use proptest::prelude::*;
 
 /// A streamed completion carrying `deltas`, the way llama.cpp and Ollama
@@ -148,4 +148,48 @@ proptest! {
     fn gsettings_strings_round_trip(text in "[^'\n]{0,24}") {
         prop_assert_eq!(parse_gsettings_string(&format!("'{text}'\n")), Some(text));
     }
+
+    /// Whatever the person types, AI Search's query is accepted by FTS5:
+    /// searching never fails, so no input is read as query syntax.
+    #[test]
+    fn any_question_is_a_query_fts5_accepts(question in "\\PC{0,60}") {
+        let index = search_index();
+        prop_assert!(index.search(&question, 3).is_ok());
+        if let Some(query) = search::match_query(&question) {
+            prop_assert!(query.split(" OR ").all(|term| term.len() > 2
+                && term.starts_with('"') && term.ends_with('"')
+                && !term[1..term.len() - 1].contains('"')));
+        }
+    }
+
+    /// Cutting a document into passages loses and repeats nothing but
+    /// whitespace, and no passage is longer than the size asked for (or one
+    /// character, when the size is smaller than that).
+    #[test]
+    fn chunks_cover_the_text_and_keep_their_size(text in "\\PC{0,400}|(\\PC{0,30}\n{1,2}){0,20}", size in 1usize..200) {
+        let passages = search::chunks(&text, size);
+        let squeeze = |s: &str| s.chars().filter(|c| !c.is_whitespace()).collect::<String>();
+        prop_assert_eq!(squeeze(&passages.concat()), squeeze(&text));
+        for passage in &passages {
+            prop_assert!(!passage.trim().is_empty());
+            prop_assert!(passage.len() <= size.max(4), "{} bytes > {}", passage.len(), size);
+        }
+    }
+}
+
+/// An index with a few passages, one per test thread (a connection is not
+/// `Sync`), kept for the life of the test binary.
+fn search_index() -> &'static search::Index {
+    thread_local! {
+        static LOCAL: &'static search::Index = {
+            let dir = Box::leak(Box::new(tempfile::tempdir().unwrap()));
+            let docs = dir.path().join("docs");
+            std::fs::create_dir_all(&docs).unwrap();
+            std::fs::write(docs.join("notes.md"), "The quarterly plan is due in March.\n\nOR AND NOT NEAR \"quoted\" * ^ - :").unwrap();
+            let mut index = search::Index::open(&dir.path().join(search::INDEX_FILE)).unwrap();
+            index.rebuild(&[docs], &[], std::time::SystemTime::now()).unwrap();
+            Box::leak(Box::new(index))
+        };
+    }
+    LOCAL.with(|index| *index)
 }

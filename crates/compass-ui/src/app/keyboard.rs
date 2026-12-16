@@ -282,6 +282,9 @@ impl LauncherApp {
                 if !panel_key && matches!(self.page, Page::AiModels(_)) {
                     return self.ai_models_page_key(key, modifiers);
                 }
+                if !panel_key && matches!(self.page, Page::AiSearch(_)) {
+                    return self.ai_search_page_key(key, modifiers);
+                }
                 if !panel_key && matches!(self.page, Page::Tray(_)) {
                     return self.tray_page_key(key, modifiers);
                 }

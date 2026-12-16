@@ -5,6 +5,7 @@ use std::pin::Pin;
 
 pub use crate::ai_models_page::AiModels;
 use crate::ai_models_page::NEEDS_ENGINE as AI_NEEDS_ENGINE;
+pub use crate::ai_search_page::{AiSearchAnswer, AiSearchSource};
 pub use agent::{AgentConsent, AgentRun};
 pub use media::{MediaAction, MediaPlayerRow};
 
@@ -126,6 +127,17 @@ pub trait ApplicationBackend: std::fmt::Debug + Send + Sync {
     /// The local AI endpoint and its models; an error is the sentence to show.
     fn ai_models(&self) -> BackendFuture<'_, AiModels> {
         Box::pin(async { Err(AI_NEEDS_ENGINE.to_owned()) })
+    }
+
+    /// AI Search (#483): answers `question` from the picked folders, read again
+    /// first when `rebuild` (an empty question only builds the index).
+    fn ai_search(&self, _question: String, _rebuild: bool) -> BackendFuture<'_, AiSearchAnswer> {
+        Box::pin(async { Err(crate::ai_search_page::NEEDS_ENGINE.to_owned()) })
+    }
+
+    /// Deletes the AI Search index.
+    fn delete_ai_search_index(&self) -> BackendFuture<'_, ()> {
+        Box::pin(async { Err(crate::ai_search_page::NEEDS_ENGINE.to_owned()) })
     }
 
     /// Whether a command may run from a link without asking. With `remember`,

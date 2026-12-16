@@ -45,6 +45,13 @@
             "string",
             "null"
           ]
+        },
+        "search_folders": {
+          "description": "The folders AI Search reads (#483), and the only ones: it never reads\nthe clipboard history or window titles. `~` is the home folder. None\nby default, which leaves AI Search with nothing to search.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         }
       },
       "type": "object"

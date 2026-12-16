@@ -937,6 +937,12 @@ pub struct AiConfig {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     default_agent: Option<String>,
 
+    /// The folders AI Search reads (#483), and the only ones: it never reads
+    /// the clipboard history or window titles. `~` is the home folder. None
+    /// by default, which leaves AI Search with nothing to search.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    search_folders: Vec<String>,
+
     /// Keys this build does not know about, preserved verbatim.
     #[serde(flatten)]
     unknown: BTreeMap<String, Value>,
@@ -989,6 +995,16 @@ impl AiConfig {
             .filter(|text| !text.is_empty())
     }
 
+    /// The folders AI Search reads, as written, blank entries left out.
+    #[must_use]
+    pub fn search_folders(&self) -> Vec<&str> {
+        self.search_folders
+            .iter()
+            .map(|folder| folder.trim())
+            .filter(|folder| !folder.is_empty())
+            .collect()
+    }
+
     /// Whether the section carries nothing at all, known or unknown.
     #[must_use]
     pub fn is_empty(&self) -> bool {
@@ -998,6 +1014,7 @@ impl AiConfig {
             allow_remote,
             default_model,
             default_agent,
+            search_folders,
             unknown,
         } = self;
         enabled.is_none()
@@ -1005,6 +1022,7 @@ impl AiConfig {
             && allow_remote.is_none()
             && default_model.is_none()
             && default_agent.is_none()
+            && search_folders.is_empty()
             && unknown.is_empty()
     }
 }

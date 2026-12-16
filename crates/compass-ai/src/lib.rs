@@ -26,8 +26,9 @@
 //!   (`org.tuna.shell default-agent`, see [`agent`]).
 //!
 //! The client is deliberately general — [`Client::models`] and
-//! [`Client::chat`] over a list of [`ChatMessage`]s — so the AI search provider
-//! that #483 builds next reuses it rather than growing its own.
+//! [`Client::chat`] over a list of [`ChatMessage`]s — and the AI search
+//! provider (#483, [`search`]) asks its questions through it rather than
+//! through a client of its own.
 //!
 //! It is blocking, like the rest of the engine's HTTP (`ureq`): run it on a
 //! worker thread or tokio's blocking pool, never on an input or frame path.
@@ -39,6 +40,7 @@ mod client;
 mod endpoint;
 pub mod locality;
 mod openai;
+pub mod search;
 mod settings;
 pub mod sse;
 #[cfg(unix)]
@@ -91,4 +93,12 @@ pub enum AiError {
     /// The endpoint could not be reached.
     #[error("Could not reach the AI endpoint: {0}")]
     Transport(String),
+    /// AI Search has no folders to read; it reads only the ones picked.
+    #[error(
+        "AI Search reads only the folders you pick. Add them in Compass's settings, under Advanced."
+    )]
+    NoFolders,
+    /// The AI Search index could not be opened, read or written.
+    #[error("The AI Search index could not be used: {0}")]
+    Index(String),
 }

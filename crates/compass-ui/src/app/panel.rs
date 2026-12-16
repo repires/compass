@@ -124,6 +124,8 @@ impl LauncherApp {
                     return task;
                 } else if let Some(task) = self.open_ai_models_panel() {
                     return task;
+                } else if let Some(task) = self.open_ai_search_panel() {
+                    return task;
                 } else if let Some(task) = self.open_tray_panel() {
                     return task;
                 } else if let Some(task) = self.open_apps_panel() {
@@ -226,6 +228,7 @@ impl LauncherApp {
                         .or_else(|| self.theme_panel_action(&id))
                         .or_else(|| self.grants_panel_action(&id))
                         .or_else(|| self.ai_models_panel_action(&id))
+                        .or_else(|| self.ai_search_panel_action(&id))
                         .or_else(|| self.tray_panel_action(&id))
                         .or_else(|| self.apps_panel_action(&id))
                         .or_else(|| self.emoji_panel_action(&id))

@@ -57,6 +57,12 @@ pub(crate) struct TestBackend {
     pub(crate) ai_models: std::sync::Mutex<Option<Result<crate::backend::AiModels, String>>>,
     /// How many times AI Models asked the engine for the server's models.
     pub(crate) ai_model_asks: std::sync::Mutex<usize>,
+    /// What AI Search is told; `None` answers as an engine with AI off.
+    pub(crate) ai_search: std::sync::Mutex<Option<Result<crate::backend::AiSearchAnswer, String>>>,
+    /// The questions AI Search asked, and whether each rebuilt the index.
+    pub(crate) ai_search_asks: std::sync::Mutex<Vec<(String, bool)>>,
+    /// How many times the AI Search index was deleted.
+    pub(crate) ai_search_deletes: std::sync::Mutex<usize>,
     /// Command ids the person always allowed from a link.
     pub(crate) link_grants: std::sync::Mutex<Vec<String>>,
     /// The default agent's id the fake engine names.
@@ -1229,6 +1235,29 @@ impl crate::backend::ApplicationBackend for TestBackend {
             .clone()
             .unwrap_or_else(|| Err("AI is turned off.".to_owned()));
         Box::pin(async move { answer })
+    }
+
+    fn ai_search(
+        &self,
+        question: String,
+        rebuild: bool,
+    ) -> crate::backend::BackendFuture<'_, crate::backend::AiSearchAnswer> {
+        self.ai_search_asks
+            .lock()
+            .unwrap()
+            .push((question, rebuild));
+        let answer = self
+            .ai_search
+            .lock()
+            .unwrap()
+            .clone()
+            .unwrap_or_else(|| Err("AI is turned off.".to_owned()));
+        Box::pin(async move { answer })
+    }
+
+    fn delete_ai_search_index(&self) -> crate::backend::BackendFuture<'_, ()> {
+        *self.ai_search_deletes.lock().unwrap() += 1;
+        Box::pin(async { Ok(()) })
     }
 
     fn set_setting(
