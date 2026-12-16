@@ -97,6 +97,12 @@ pub enum CommandKind {
     SearchTray,
     /// The settings view: every setting of `compass.json`, by page.
     OpenSettings,
+    /// Open the default coding agent with a prompt ([`crate::agents`]): its
+    /// desktop app, or its CLI in a terminal. Offered only once an agent is
+    /// chosen and installed.
+    AskAgent,
+    /// Open the default coding agent with no prompt.
+    OpenAgent,
     /// One of Compass's own commands (the C++ `VicinaeExtension`), by its
     /// C++ id: the fallback manager, the installed extensions, the icon
     /// gallery, the storage browsers, and the links and files it opens.
@@ -515,6 +521,23 @@ pub const BUILTIN_COMMANDS: &[BuiltinCommand] = &[
         keywords: &["preferences", "settings", "configure", "options"],
         icon: "cog",
     },
+    // The default coding agent (compass#532); hidden until one is chosen.
+    BuiltinCommand {
+        kind: CommandKind::AskAgent,
+        entrypoint: "ask-agent",
+        title: "Ask Agent",
+        subtitle: "Ask your coding agent",
+        keywords: &["agent", "ai", "ask", "prompt", "assistant", "coding"],
+        icon: "terminal",
+    },
+    BuiltinCommand {
+        kind: CommandKind::OpenAgent,
+        entrypoint: "open-agent",
+        title: "Open Agent",
+        subtitle: "Open your coding agent",
+        keywords: &["agent", "ai", "assistant", "coding"],
+        icon: "terminal",
+    },
     // The C++ `VicinaeExtension`'s own commands, in its registration order.
     BuiltinCommand {
         kind: CommandKind::Compass("manage-fallback"),
@@ -664,7 +687,7 @@ impl CommandKind {
             Self::CreateShortcut | Self::ManageShortcuts | Self::SetTheme => Tile::Purple,
             Self::CreateSnippet | Self::ManageSnippets | Self::BrowseFonts => Tile::Orange,
             Self::CreateExtension => Tile::Green,
-            Self::RunProgram | Self::BrowseApps => Tile::Cyan,
+            Self::RunProgram | Self::BrowseApps | Self::AskAgent | Self::OpenAgent => Tile::Cyan,
             Self::SearchEmojis
             | Self::ExtensionStore
             | Self::ScriptPermissions
@@ -835,6 +858,7 @@ pub fn opens_a_view(kind: CommandKind) -> bool {
     match kind {
         CommandKind::Power(_)
         | CommandKind::Media(_)
+        | CommandKind::OpenAgent
         | CommandKind::ToggleFullscreen
         | CommandKind::ToggleFloating
         | CommandKind::ToggleOverview => false,
