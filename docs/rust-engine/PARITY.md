@@ -3934,6 +3934,23 @@ Ollama, Lemonade, LM Studio).
 | 9 | Results are labelled as generated and each links to its source. | The five best passages (FTS5 BM25) go to the model numbered, and it is asked to cite them as [1], [2]. The view shows "Generated answer by <model>. It can be wrong: check the sources." over the answer, then one row per source, "[n] <file name>", which Enter (once the question is answered), Open Source or Show in Files (Ctrl+Enter) opens. Copy Answer copies the text. | `an_answer_is_generated_from_numbered_sources_by_a_loopback_server`, `a_generated_answer_is_labelled_and_a_missing_one_says_why` |
 | 10 | Degrades quietly when no endpoint is up. | No endpoint, a server that is down, no model loaded or a refused remote endpoint is not an error: the matching documents are still listed, with "No generated answer." and the reason under them. | `no_server_still_shows_the_matching_documents`, `with_no_model_the_sources_still_show_and_say_why` |
 
+### Other applications' search providers (#428) — a Compass addition, with no C++ counterpart
+
+Vicinae does not read GNOME Shell's `org.gnome.Shell.SearchProvider2` providers. Compass asks the
+ones installed under `$XDG_DATA_DIRS/gnome-shell/search-providers/`, as the overview does
+(`remoteSearch.js`), and lists their results in root search. IPC v30 carries them
+(`ListSearchProviders`, `SearchProviders`, `ActivateSearchProviderResult`, `LaunchSearchProvider`).
+
+| # | Rule | How it holds | Pinned by |
+|---|---|---|---|
+| 1 | GNOME's switches decide which providers are searched. | `org.gnome.desktop.search-providers` is read through the Settings portal, else `gsettings` on the host, and again when 5 s old: `disable-external` turns every provider off; a provider is on unless `disabled` names its desktop id, or, with `DefaultDisabled=true`, only when `enabled` names it. Without the schema each provider keeps its own default. | `gnome_search_switches_match_the_shells_rule`, `gnome_disabled_and_enabled_lists_decide_like_the_shell`, `gnome_switches_order_and_a_slow_provider_shape_the_answer` |
+| 2 | GNOME's order. | Providers in `sort-order` first, in that order. **Divergence:** the rest are ordered by desktop id, where the Shell collates application names. | `search_provider_order_is_sort_order_first_and_input_independent`, `gnome_switches_order_and_a_slow_provider_shape_the_answer` |
+| 3 | A switch flipped in Compass wins for Compass alone. | Each provider is listed under Settings, Extensions; its switch is `providers.<id>.enabled` in `compass.json`, and `providers.search-providers.enabled: false` turns them all off. GNOME's keys are never written. | `a_compass_switch_wins_over_gnome`, `search_providers_appear_in_settings_and_toggle_persists` |
+| 4 | Compass never searches itself. | A provider whose bus name is `org.tunaos.compass` or under it, or whose desktop id is `org.tunaos.compass.desktop`, is dropped at discovery, and asking for it is a bad request. Providers without a `DesktopId` are dropped too, as the Shell drops them. | `compass_never_counts_as_another_provider`, `engine_queries_refines_activates_and_excludes_self` |
+| 5 | A slow provider never holds up the launcher. | The launcher asks 150 ms after the last keystroke, on its own connection, and shows its own results meanwhile; the engine asks every provider at once and gives each 1.5 s for its whole search, then answers without the late ones. | `a_slow_or_absent_provider_does_not_hold_back_the_others`, `gnome_switches_order_and_a_slow_provider_shape_the_answer` |
+| 6 | Results never move the top of the list. | Provider groups go after Compass's own results and before the fallbacks, each under its application's name, in the provider's own order. Enter calls `ActivateResult`; the action panel has "Show all in <application>" (`LaunchSearch`). | `search_provider_results_group_after_local_results_and_activate` |
+| 7 | Every installed description is read. | Any `.ini` in the directory, as the Shell reads them: Calculator and Software name theirs `<id>-search-provider.ini`. | `provider_ids_drop_every_suffix_gnome_ships`, `discovery_prefers_earlier_dirs_and_skips_other_versions` |
+
 ### Rhai scripts — a Compass addition, with no C++ counterpart
 
 Rhai scripts (PLAN §2.2, [RHAI-SCRIPTS.md](./RHAI-SCRIPTS.md)) are new in Compass, so nothing here

@@ -1,6 +1,13 @@
-//! External `org.gnome.Shell.SearchProvider2` providers: discovery,
-//! concurrent D-Bus querying with `GetSubsearchResultSet` refinement,
-//! activation and `LaunchSearch`.
+//! Other applications' `org.gnome.Shell.SearchProvider2` providers, the ones
+//! GNOME Shell's overview searches: discovery, GNOME's switches
+//! (`org.gnome.desktop.search-providers`), concurrent D-Bus querying with
+//! `GetSubsearchResultSet` refinement, activation and `LaunchSearch`.
+//!
+//! Which providers are on and in what order is `compass_core::search_providers`'
+//! policy. Compass's own overview provider and providers without a
+//! `DesktopId` (GNOME Shell skips those too) are never listed. A provider that
+//! does not answer within the client's timeout is left out of that answer;
+//! the launcher shows its own results meanwhile.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -8,7 +15,10 @@ use std::sync::{Arc, RwLock as SyncRwLock};
 use std::time::{Duration, Instant};
 
 use compass_core::root_items::RootConfig;
-use compass_core::search_providers::{is_provider_enabled, is_subsearch};
+use compass_core::search_providers::{
+    GnomeSearchSettings, gnome_enables, is_compass_itself, is_provider_enabled, is_subsearch,
+    sort_providers,
+};
 use compass_ipc::{
     ErrorKind, ProtocolError, Request, Response, SearchProviderGroup, SearchProviderHit,
     SearchProviderIcon, SearchProviderSummary,
@@ -21,6 +31,20 @@ use super::EngineState;
 /// How long cached `GetInitialResultSet` / `GetSubsearchResultSet` ids stay
 /// eligible for refinement before a fresh `GetInitialResultSet` is issued.
 const SUBSEARCH_TTL: Duration = Duration::from_secs(30);
+
+/// How long GNOME's switches are trusted before they are read again, so a
+/// change in GNOME Settings shows up within a few keystrokes without asking
+/// the portal on every one.
+const GNOME_SETTINGS_TTL: Duration = Duration::from_secs(5);
+
+/// GNOME's switches as last read.
+#[derive(Debug, Default)]
+struct GnomeCache {
+    settings: Option<GnomeSearchSettings>,
+    read_at: Option<Instant>,
+    /// Set by tests: never read the desktop's own settings.
+    pinned: bool,
+}
 
 #[derive(Debug)]
 struct ProviderState {
@@ -41,6 +65,7 @@ pub struct SearchProviderService {
     state: SyncRwLock<ProviderState>,
     connection: Mutex<Option<zbus::Connection>>,
     subsearch: Mutex<Option<SubsearchCache>>,
+    gnome: Mutex<GnomeCache>,
     timeout: Duration,
 }
 
@@ -65,7 +90,7 @@ impl SearchProviderService {
     #[must_use]
     pub fn from_environment(root_config: RootConfig) -> Self {
         let data_roots = compass_xdg::data_roots();
-        let providers = discover_excluding_self(&data_roots);
+        let providers = discover_others(&data_roots);
         tracing::info!(providers = providers.len(), "discovered search providers");
         Self {
             data_roots,
@@ -75,6 +100,7 @@ impl SearchProviderService {
             }),
             connection: Mutex::new(None),
             subsearch: Mutex::new(None),
+            gnome: Mutex::new(GnomeCache::default()),
             timeout: compass_search_provider::DEFAULT_TIMEOUT,
         }
     }
@@ -90,6 +116,7 @@ impl SearchProviderService {
             }),
             connection: Mutex::new(None),
             subsearch: Mutex::new(None),
+            gnome: Mutex::new(GnomeCache::default()),
             timeout: compass_search_provider::DEFAULT_TIMEOUT,
         }
     }
@@ -99,7 +126,7 @@ impl SearchProviderService {
         if self.data_roots.is_empty() {
             return;
         }
-        let providers = discover_excluding_self(&self.data_roots);
+        let providers = discover_others(&self.data_roots);
         let mut guard = self
             .state
             .write()
@@ -116,34 +143,54 @@ impl SearchProviderService {
         guard.root_config = root_config;
     }
 
-    /// Replaces providers and optionally the D-Bus connection, for tests.
-    pub fn set_providers(
+    /// Replaces providers, the D-Bus connection and GNOME's switches, for
+    /// tests. The providers are filtered as discovered ones are.
+    pub async fn set_providers(
         &self,
         providers: Vec<ProviderInfo>,
         connection: Option<zbus::Connection>,
+        gnome: Option<GnomeSearchSettings>,
     ) {
         {
             let mut guard = self
                 .state
                 .write()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            guard.providers = providers
-                .into_iter()
-                .filter(|p| p.bus_name != crate::shell_search::BUS_NAME)
-                .collect();
+            guard.providers = providers.into_iter().filter(is_other_application).collect();
+            guard.providers.sort_by(|a, b| a.id.cmp(&b.id));
         }
-        if let Ok(mut conn) = self.connection.try_lock() {
-            *conn = connection;
+        *self.connection.lock().await = connection;
+        *self.subsearch.lock().await = None;
+        *self.gnome.lock().await = GnomeCache {
+            settings: gnome,
+            read_at: None,
+            pinned: true,
+        };
+    }
+
+    /// GNOME's switches, read again when the last read is older than
+    /// [`GNOME_SETTINGS_TTL`].
+    async fn gnome_settings(&self) -> Option<GnomeSearchSettings> {
+        let mut cache = self.gnome.lock().await;
+        let fresh = cache
+            .read_at
+            .is_some_and(|at| at.elapsed() < GNOME_SETTINGS_TTL);
+        if !cache.pinned && !fresh {
+            cache.settings = match self.session_connection().await {
+                Some(connection) => {
+                    compass_platform_linux::gnome_search::read_search_settings(&connection).await
+                }
+                None => None,
+            };
+            cache.read_at = Some(Instant::now());
         }
-        if let Ok(mut cache) = self.subsearch.try_lock() {
-            *cache = None;
-        }
+        cache.settings.clone()
     }
 
     /// Every discovered provider and whether it is currently enabled.
-    #[must_use]
-    pub fn list(&self) -> Vec<SearchProviderSummary> {
+    pub async fn list(&self) -> Vec<SearchProviderSummary> {
         self.rescan();
+        let gnome = self.gnome_settings().await;
         let guard = self
             .state
             .read()
@@ -154,11 +201,7 @@ impl SearchProviderService {
             .map(|provider| SearchProviderSummary {
                 id: provider.id.clone(),
                 desktop_id: provider.desktop_id.clone(),
-                enabled: is_provider_enabled(
-                    &guard.root_config,
-                    &provider.id,
-                    provider.default_disabled,
-                ),
+                enabled: is_enabled(&guard.root_config, gnome.as_ref(), provider),
             })
             .collect()
     }
@@ -180,27 +223,28 @@ impl SearchProviderService {
         }
     }
 
-    fn enabled_providers(&self) -> Vec<ProviderInfo> {
+    /// The providers to search, in GNOME's `sort-order`.
+    fn enabled_providers(&self, gnome: Option<&GnomeSearchSettings>) -> Vec<ProviderInfo> {
         let guard = self
             .state
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        guard
+        let mut active: Vec<ProviderInfo> = guard
             .providers
             .iter()
-            .filter(|provider| {
-                provider.bus_name != crate::shell_search::BUS_NAME
-                    && is_provider_enabled(
-                        &guard.root_config,
-                        &provider.id,
-                        provider.default_disabled,
-                    )
-            })
+            .filter(|provider| is_enabled(&guard.root_config, gnome, provider))
             .cloned()
-            .collect()
+            .collect();
+        drop(guard);
+        let sort_order = gnome.map_or(&[][..], |gnome| gnome.sort_order.as_slice());
+        sort_providers(&mut active, sort_order, |provider| {
+            (provider.desktop_id.as_deref(), provider.id.as_str())
+        });
+        active
     }
 
-    fn enabled_provider(&self, provider_id: &str) -> Result<ProviderInfo, ProtocolError> {
+    async fn enabled_provider(&self, provider_id: &str) -> Result<ProviderInfo, ProtocolError> {
+        let gnome = self.gnome_settings().await;
         let guard = self
             .state
             .read()
@@ -211,7 +255,7 @@ impl SearchProviderService {
                 format!("unknown search provider {provider_id:?}"),
             ));
         };
-        if !is_provider_enabled(&guard.root_config, &provider.id, provider.default_disabled) {
+        if !is_enabled(&guard.root_config, gnome.as_ref(), provider) {
             return Err(ProtocolError::new(
                 ErrorKind::BadRequest,
                 format!("search provider {provider_id:?} is disabled"),
@@ -228,7 +272,8 @@ impl SearchProviderService {
             *self.subsearch.lock().await = None;
             return Vec::new();
         }
-        let active = self.enabled_providers();
+        let gnome = self.gnome_settings().await;
+        let active = self.enabled_providers(gnome.as_ref());
         if active.is_empty() {
             *self.subsearch.lock().await = None;
             return Vec::new();
@@ -289,7 +334,7 @@ impl SearchProviderService {
         &self,
         provider_id: &str,
     ) -> Result<(ProviderInfo, SearchProviders), ProtocolError> {
-        let provider = self.enabled_provider(provider_id)?;
+        let provider = self.enabled_provider(provider_id).await?;
         let Some(connection) = self.session_connection().await else {
             return Err(ProtocolError::new(
                 ErrorKind::Unsupported,
@@ -340,11 +385,39 @@ impl SearchProviderService {
     }
 }
 
-fn discover_excluding_self(data_roots: &[PathBuf]) -> Vec<ProviderInfo> {
+fn discover_others(data_roots: &[PathBuf]) -> Vec<ProviderInfo> {
     compass_search_provider::discover(data_roots)
         .into_iter()
-        .filter(|provider| provider.bus_name != crate::shell_search::BUS_NAME)
+        .filter(is_other_application)
         .collect()
+}
+
+/// Not Compass itself, and named by a desktop id as GNOME Shell requires.
+fn is_other_application(provider: &ProviderInfo) -> bool {
+    if is_compass_itself(&provider.bus_name, provider.desktop_id.as_deref()) {
+        return false;
+    }
+    if provider.desktop_id.is_none() {
+        tracing::debug!(provider = %provider.id, "skipping a search provider without a DesktopId");
+        return false;
+    }
+    true
+}
+
+fn is_enabled(
+    config: &RootConfig,
+    gnome: Option<&GnomeSearchSettings>,
+    provider: &ProviderInfo,
+) -> bool {
+    is_provider_enabled(
+        config,
+        &provider.id,
+        gnome_enables(
+            gnome,
+            provider.desktop_id.as_deref(),
+            provider.default_disabled,
+        ),
+    )
 }
 
 /// Handles `SearchProvider2` discovery, search and activation requests.
@@ -352,7 +425,7 @@ pub(super) async fn handle(state: &Arc<RwLock<EngineState>>, request: Request) -
     let service = Arc::clone(&state.read().await.search_providers);
     match request {
         Request::ListSearchProviders => Response::SearchProviders {
-            providers: service.list(),
+            providers: service.list().await,
         },
         Request::SearchProviders { query } => Response::SearchProviderResults {
             groups: service.search(&query).await,

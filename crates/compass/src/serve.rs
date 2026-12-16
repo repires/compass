@@ -274,14 +274,17 @@ impl EngineState {
         );
     }
 
-    /// Replaces external `SearchProvider2` providers and optionally the bus
-    /// connection, for tests.
-    pub fn set_search_providers(
+    /// Replaces other applications' `SearchProvider2` providers, the bus
+    /// they are asked on and GNOME's switches for them, for tests.
+    pub async fn set_search_providers(
         &self,
         providers: Vec<compass_search_provider::ProviderInfo>,
         connection: Option<zbus::Connection>,
+        gnome: Option<compass_core::search_providers::GnomeSearchSettings>,
     ) {
-        self.search_providers.set_providers(providers, connection);
+        self.search_providers
+            .set_providers(providers, connection, gnome)
+            .await;
     }
 
     /// Takes the installed extensions again after an extension directory

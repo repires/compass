@@ -75,8 +75,9 @@ const OPEN_TIMEOUT: Duration = Duration::from_secs(35);
 /// the unpack.
 const INSTALL_TIMEOUT: Duration = Duration::from_secs(300);
 
-/// How long external `SearchProvider2` calls may take: each provider gets up to
-/// 1.5 s for IDs and 1.5 s for metas, queried concurrently.
+/// How long other applications' `SearchProvider2` calls may take. The engine
+/// gives each provider 1.5 s for its whole search, all of them at once, and
+/// answers without the ones that are later; this only covers the engine.
 const SEARCH_PROVIDERS_TIMEOUT: Duration = Duration::from_secs(4);
 
 /// Uses the same engine/socket as the resident window link.

@@ -1294,9 +1294,11 @@ mod tests {
         assert_eq!(app.results[1], RootRow::SearchProvider(0, 0));
 
         // Renders the provider heading and result title without panicking.
-        let mut ui = iced_test::simulator(app.view());
-        assert!(ui.find("Letters").is_ok());
-        assert!(ui.find("Alpha Proposal").is_ok());
+        {
+            let mut ui = iced_test::simulator(app.view());
+            assert!(ui.find("Letters").is_ok());
+            assert!(ui.find("Alpha Proposal").is_ok());
+        }
 
         // Select the SearchProvider2 result and press Enter to activate it.
         let _ = app.update(Message::MoveSelection(Direction::Down));

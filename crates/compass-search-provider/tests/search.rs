@@ -210,7 +210,11 @@ async fn search_with_previous_uses_subsearch_on_refinement() {
     let client = client(bus.address()).await.with_max_results(2);
 
     let first = client
-        .search_with_previous(&[provider.clone()], &terms("doc"), &HashMap::new())
+        .search_with_previous(
+            std::slice::from_ref(&provider),
+            &terms("doc"),
+            &HashMap::new(),
+        )
         .await;
     assert_eq!(first.len(), 1);
     assert_eq!(first[0].1, ["a", "b", "c"]);

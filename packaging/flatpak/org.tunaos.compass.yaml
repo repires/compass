@@ -114,9 +114,19 @@ finish-args:
   - --talk-name=org.freedesktop.Flatpak
 
   # --- SearchProvider2 providers -----------------------------------------
-  # External desktop apps (gtk-office-suite) publish search results over
-  # org.gnome.Shell.SearchProvider2. Narrow talk-names rather than a wildcard
-  # such as org.tunaos.* so only the known suite providers can be queried.
+  # Other applications publish search results over
+  # org.gnome.Shell.SearchProvider2, the way GNOME Shell's overview finds them.
+  # Narrow talk-names rather than a wildcard: GNOME's own providers, Bazaar,
+  # and the TunaOS office suite. Any other provider needs
+  # `flatpak override --talk-name=<its BusName>`.
+  - --talk-name=org.gnome.Nautilus
+  - --talk-name=org.gnome.Calculator.SearchProvider
+  - --talk-name=org.gnome.Settings.SearchProvider
+  - --talk-name=org.gnome.Characters.BackgroundService
+  - --talk-name=org.gnome.clocks
+  - --talk-name=org.gnome.Contacts.SearchProvider
+  - --talk-name=org.gnome.Software
+  - --talk-name=io.github.kolunmi.Bazaar
   - --talk-name=org.tunaos.letters
   - --talk-name=org.tunaos.tables
   - --talk-name=org.tunaos.decks

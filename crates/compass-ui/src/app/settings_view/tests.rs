@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 
 use super::*;
 use crate::app::AppFlags;
+use crate::app::test_support::TestBackend;
 use crate::backend::BackendFuture;
 use crate::settings_page::{Shown, alias_key};
 use compass_core::settings_catalog::CorePage;

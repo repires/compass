@@ -659,8 +659,14 @@ impl LauncherApp {
             })
             .collect();
         for group in &self.provider_results {
-            if let Some(icon) = self
-                .provider_app_item(group.desktop_id.as_deref())
+            // The index field, not `provider_app_item`, so that the borrow
+            // stays off `icon_cache`.
+            if let Some(icon) = group
+                .desktop_id
+                .as_deref()
+                .and_then(|id| {
+                    compass_core::search_providers::app_for_desktop_id(&self.app_index, id)
+                })
                 .and_then(AppItem::icon)
             {
                 names.push(icon);
@@ -1178,6 +1184,7 @@ mod icon_tests {
                 | RootRow::Script(_)
                 | RootRow::RhaiScript(_)
                 | RootRow::Fallback(_)
+                | RootRow::SearchProvider(_, _)
                 | RootRow::Calculator
                 | RootRow::Update => None,
             })
