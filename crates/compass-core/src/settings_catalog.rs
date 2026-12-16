@@ -809,32 +809,25 @@ fn ai_settings() -> [Setting; 5] {
         Setting::new("ai.default_agent", core(CorePage::Advanced), section)
             .label(
                 "Default agent",
-                "The coding agent AI features hand work to. On Tuna Desktop its own setting is used.",
+                "The coding agent Ask Agent opens, with your search as its prompt, and AI features hand work to. None hides the agent commands. On Tuna Desktop, or with Agents installed, their setting is used instead.",
             )
             .kind(Kind::Choice(AGENT_CHOICES.to_vec()), json!("")),
     ]
 }
 
-/// The shared agent registry, as `ai.default_agent` offers it: the same ids
-/// as Tuna Desktop's `org.tuna.shell default-agent`. `compass-ai` holds the
-/// registry; the engine's tests keep the two lists the same.
-pub const AGENT_CHOICES: [(&str, &str); 15] = [
-    ("", "None"),
-    ("agents", "Agents"),
-    ("claude-desktop", "Claude"),
-    ("codex-desktop", "ChatGPT"),
-    ("antigravity", "Antigravity"),
-    ("omp", "Oh My Pi"),
-    ("claude", "Claude Code"),
-    ("codex", "Codex"),
-    ("gemini", "Gemini CLI"),
-    ("opencode", "OpenCode"),
-    ("copilot", "GitHub Copilot CLI"),
-    ("agy", "Antigravity CLI"),
-    ("crush", "Crush"),
-    ("grok", "Grok"),
-    ("pi", "Pi"),
-];
+/// The shared agent registry, as `ai.default_agent` offers it: "None", then
+/// [`crate::agents::AGENTS`], whose ids are Tuna Desktop's
+/// `org.tuna.shell default-agent` ones. `compass-ai` keeps its own list; the
+/// engine's tests keep the two the same.
+pub const AGENT_CHOICES: [(&str, &str); crate::agents::AGENTS.len() + 1] = {
+    let mut choices = [("", "None"); crate::agents::AGENTS.len() + 1];
+    let mut i = 0;
+    while i < crate::agents::AGENTS.len() {
+        choices[i + 1] = (crate::agents::AGENTS[i].id, crate::agents::AGENTS[i].name);
+        i += 1;
+    }
+    choices
+};
 
 /// The setting `key` names, if it is one.
 #[must_use]

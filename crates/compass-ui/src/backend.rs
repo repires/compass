@@ -5,6 +5,11 @@ use std::pin::Pin;
 
 pub use crate::ai_models_page::AiModels;
 use crate::ai_models_page::NEEDS_ENGINE as AI_NEEDS_ENGINE;
+pub use agent::{AgentConsent, AgentRun};
+pub use media::{MediaAction, MediaPlayerRow};
+
+mod agent;
+mod media;
 
 /// An asynchronous backend operation, without a socket dependency in the UI.
 pub type BackendFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, String>> + Send + 'a>>;
@@ -127,6 +132,23 @@ pub trait ApplicationBackend: std::fmt::Debug + Send + Sync {
     /// records "Always Allow" for that command id.
     fn link_command_grant(&self, id: String, remember: bool) -> BackendFuture<'_, bool> {
         let _ = (id, remember);
+        Box::pin(async { Err(NEEDS_ENGINE.to_owned()) })
+    }
+
+    /// The default coding agent's id (`compass_core::agents`), when one is
+    /// chosen and installed. Without an engine, none: nothing is offered.
+    fn default_agent(&self) -> BackendFuture<'_, Option<String>> {
+        Box::pin(async { Ok(None) })
+    }
+
+    /// Opens the default coding agent with `prompt`, as far as `consent`
+    /// allows.
+    fn run_agent(
+        &self,
+        prompt: Option<String>,
+        consent: AgentConsent,
+    ) -> BackendFuture<'_, AgentRun> {
+        let _ = (prompt, consent);
         Box::pin(async { Err(NEEDS_ENGINE.to_owned()) })
     }
 
@@ -781,40 +803,6 @@ pub struct TrayMenuRow {
     pub toggled: Option<bool>,
     /// Its icon's theme name.
     pub icon_name: Option<String>,
-}
-
-/// One running media player, as Now Playing lists it.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct MediaPlayerRow {
-    /// Its bus name.
-    pub id: String,
-    /// What it calls itself.
-    pub identity: String,
-    /// Its desktop entry id, when it names one.
-    pub app_id: String,
-    /// The current track's title.
-    pub title: String,
-    /// The current track's artists.
-    pub artist: String,
-    /// Whether it is playing.
-    pub playing: bool,
-    /// Whether it is paused.
-    pub paused: bool,
-    /// Whether it has a next track.
-    pub can_go_next: bool,
-    /// Whether it has a previous track.
-    pub can_go_previous: bool,
-}
-
-/// What Now Playing asks a player to do.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MediaAction {
-    /// Toggle playback.
-    PlayPause,
-    /// Skip to the next track.
-    Next,
-    /// Go back to the previous track.
-    Previous,
 }
 
 /// The Create Extension form's values.

@@ -1,15 +1,12 @@
 //! The engine's side of local AI (#531): the person's `ai` settings, read
 //! from `compass.json`, in the shape `compass-ai` takes, with the default
-//! agent from Tuna Desktop's `org.tuna.shell default-agent` where that schema
-//! is installed.
+//! agent from Tuna Desktop's `org.tuna.shell default-agent`, or the Agents
+//! app's own setting, where that schema is installed.
 //!
 //! `compass-core` owns the file and its schema and `compass-ai` the client
 //! and the locality guard; neither depends on the other, so the two meet
 //! here.
 
-use std::process::Command;
-
-use compass_ai::agent::{TUNA_KEY, TUNA_SCHEMA};
 use compass_core::config::AiConfig;
 
 /// The settings `ai` holds. `tuna_agent` is `org.tuna.shell default-agent`,
@@ -25,17 +22,11 @@ pub fn from_config(ai: &AiConfig, tuna_agent: Option<&str>) -> compass_ai::Setti
     }
 }
 
-/// `org.tuna.shell default-agent`, `None` when the schema is not installed
-/// (not Tuna Desktop) or `gsettings` is missing. Blocking.
+/// The desktop's default agent: `org.tuna.shell default-agent`, else the
+/// Agents app's own setting; `None` when neither is installed, which leaves
+/// the choice to `ai.default_agent`. Blocking.
 fn tuna_default_agent() -> Option<String> {
-    let output = Command::new("gsettings")
-        .args(["get", TUNA_SCHEMA, TUNA_KEY])
-        .output()
-        .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    compass_ai::agent::parse_gsettings_string(&String::from_utf8_lossy(&output.stdout))
+    compass_platform_linux::tuna::desktop_default_agent_blocking()
 }
 
 /// The settings as the file and the desktop have them now; AI off when the
