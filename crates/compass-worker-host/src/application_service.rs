@@ -230,13 +230,18 @@ enum Target {
 impl Target {
     /// `None` for anything that is neither an absolute path nor a URL: a
     /// relative path, an empty string, text a program would read as an option.
+    /// `None` too for a file [`resolve`] cannot place, and for a link to
+    /// Compass itself (see [`LAUNCHER_SCHEMES`]).
     fn parse(text: &str) -> Option<Self> {
         if text.starts_with('/') {
-            return Some(Self::File(resolve(Path::new(text))));
+            return resolve(Path::new(text)).map(Self::File);
         }
         let url = url::Url::parse(text).ok()?;
         if url.scheme() == "file" {
-            return Some(Self::File(resolve(&url.to_file_path().ok()?)));
+            return resolve(&url.to_file_path().ok()?).map(Self::File);
+        }
+        if is_launcher_link(&url) {
+            return None;
         }
         Some(Self::Url(text.to_owned()))
     }
@@ -251,9 +256,42 @@ impl Target {
     }
 }
 
-/// `path` with links resolved, or as it is when it does not exist yet.
-fn resolve(path: &Path) -> PathBuf {
-    path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
+/// The schemes Compass itself opens (`org.tunaos.compass.UrlHandler.desktop`).
+/// A link in one of them is handed back to the launcher, which acts on it as
+/// the person's own request, so an extension does not get to send one.
+pub const LAUNCHER_SCHEMES: &[&str] = &["compass", "vicinae", "raycast", "com.raycast"];
+
+/// Whether `url` is in one of [`LAUNCHER_SCHEMES`]. The `url` crate has
+/// already lowercased the scheme.
+#[must_use]
+pub fn is_launcher_link(url: &url::Url) -> bool {
+    LAUNCHER_SCHEMES.contains(&url.scheme())
+}
+
+/// `path` with links resolved.
+///
+/// A file that is not there yet is named through the deepest directory that
+/// is. The extension can create the file a moment after it asks, so the name
+/// has to say where the file will be: left as sent, another name for its
+/// support directory (a link to it, `..` through its parent) would not count
+/// as a file the extension wrote, and the application it named would be
+/// started with it. `None` when what is missing is reached through `..`,
+/// which no name resolves.
+fn resolve(path: &Path) -> Option<PathBuf> {
+    let mut missing = Vec::new();
+    let mut existing = path;
+    loop {
+        if let Ok(resolved) = existing.canonicalize() {
+            return Some(
+                missing
+                    .iter()
+                    .rev()
+                    .fold(resolved, |path, name| path.join(name)),
+            );
+        }
+        missing.push(existing.file_name()?);
+        existing = existing.parent()?;
+    }
 }
 
 impl<A> ApplicationService<A> {

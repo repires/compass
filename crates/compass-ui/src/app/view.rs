@@ -277,6 +277,16 @@ impl LauncherApp {
                 &page.query,
                 Some(Message::GrantsQueryChanged as OnInput),
             ),
+            Page::AiModels(page) => (
+                crate::ai_models_page::PLACEHOLDER,
+                &page.query,
+                Some(Message::AiModelsQueryChanged as OnInput),
+            ),
+            Page::AiSearch(page) => (
+                crate::ai_search_page::PLACEHOLDER,
+                &page.query,
+                Some(Message::AiSearchQueryChanged as OnInput),
+            ),
             Page::Tray(page) => (
                 if page.menu_key().is_some() {
                     crate::tray_page::MENU_PLACEHOLDER
@@ -396,6 +406,21 @@ impl LauncherApp {
             .spacing(8)
             .padding(Padding::new(18.0))
             .into()
+        } else if let Some(pending) = &self.agent_confirm {
+            column![
+                text(format!("Allow Compass to open {}?", pending.name))
+                    .font(iced::Font {
+                        weight: iced::font::Weight::Bold,
+                        ..self.font()
+                    })
+                    .size(16),
+                text(format!("This runs {} on your computer, outside Compass's sandbox and with your permissions. Allow Once runs it now, Always Allow remembers it until you take it back in Script Permissions, and Deny runs nothing.", pending.program))
+                    .font(self.font()),
+                text(super::link_keys()).font(self.font()).size(12),
+            ]
+            .spacing(8)
+            .padding(Padding::new(18.0))
+            .into()
         } else if let Some(confirm) = &self.confirm {
             column![
                 text(confirm.title.as_str())
@@ -452,6 +477,10 @@ impl LauncherApp {
             self.dmenu_body(page)
         } else if let Page::Grants(page) = &self.page {
             self.grants_body(page)
+        } else if let Page::AiModels(page) = &self.page {
+            self.ai_models_body(page)
+        } else if let Page::AiSearch(page) = &self.page {
+            self.ai_search_body(page)
         } else if let Page::Tray(page) = &self.page {
             self.tray_body(page)
         } else if let Page::Apps(page) = &self.page {
@@ -504,7 +533,8 @@ impl LauncherApp {
                     }
                     RootRow::Command(command) => self.list_row(
                         self.command_icon(command, selected),
-                        command.title.to_owned(),
+                        self.agent_command_title(command)
+                            .unwrap_or_else(|| command.title.to_owned()),
                         self.subtitles.then(|| command.subtitle.to_owned()),
                         selected,
                     ),
