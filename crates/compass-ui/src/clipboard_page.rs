@@ -6,6 +6,7 @@
 
 use crate::backend::{
     ClipboardContent, ClipboardDetail, ClipboardMonitoring, ClipboardRow, ClipboardRowKind,
+    HistoryNotice,
 };
 
 /// How many entries one request asks for.
@@ -226,8 +227,10 @@ pub fn detail_fields(info: &ClipboardDetail) -> Vec<(&'static str, String)> {
         ("MIME type", info.mime_type.clone()),
         ("Size", format_size(info.size)),
         ("Copied at", copied_at),
-        ("MD5", info.md5.clone()),
     ];
+    if !info.md5.is_empty() {
+        fields.push(("MD5", info.md5.clone()));
+    }
     if info.encrypted {
         fields.push(("Encrypted", "Yes".to_owned()));
     }
@@ -241,6 +244,13 @@ pub fn detail_fields(info: &ClipboardDetail) -> Vec<(&'static str, String)> {
 /// panel action's title, or why there is none.
 #[must_use]
 pub const fn monitoring_action(monitoring: ClipboardMonitoring) -> Option<&'static str> {
+    // The desktop records its own history; there is nothing here to pause.
+    if matches!(
+        monitoring.notice,
+        Some(HistoryNotice::DesktopHistory | HistoryNotice::Locked)
+    ) {
+        return None;
+    }
     match (monitoring.supported, monitoring.enabled) {
         (false, _) => None,
         (true, true) => Some("Pause clipboard"),
@@ -251,10 +261,39 @@ pub const fn monitoring_action(monitoring: ClipboardMonitoring) -> Option<&'stat
 /// The line shown while monitoring is not happening, if it is not.
 #[must_use]
 pub const fn monitoring_notice(monitoring: ClipboardMonitoring) -> Option<&'static str> {
+    match monitoring.notice {
+        Some(HistoryNotice::DesktopHistory) => return None,
+        Some(HistoryNotice::NotShared) => {
+            return Some(
+                "Your desktop has not shared its clipboard history with Compass. Choose Ask \
+                 again in the actions, then allow Compass when the desktop asks.",
+            );
+        }
+        Some(HistoryNotice::TurnedOff) => {
+            return Some(
+                "Your desktop's clipboard history is turned off. Turn it on in Settings to see \
+                 it here.",
+            );
+        }
+        Some(HistoryNotice::Locked) => {
+            return Some("Clipboard history is hidden while the screen is locked");
+        }
+        None => {}
+    }
     match (monitoring.supported, monitoring.enabled) {
         (false, _) => Some("Clipboard monitoring unavailable"),
         (true, false) => Some("Clipboard monitoring is paused"),
         (true, true) => None,
+    }
+}
+
+/// The panel action that asks the desktop again for its history, when it
+/// has not shared it.
+#[must_use]
+pub const fn ask_again_action(monitoring: ClipboardMonitoring) -> Option<&'static str> {
+    match monitoring.notice {
+        Some(HistoryNotice::NotShared) => Some("Ask again"),
+        _ => None,
     }
 }
 
@@ -748,14 +787,17 @@ mod tests {
         let on = ClipboardMonitoring {
             supported: true,
             enabled: true,
+            notice: None,
         };
         let off = ClipboardMonitoring {
             supported: true,
             enabled: false,
+            notice: None,
         };
         let none = ClipboardMonitoring {
             supported: false,
             enabled: true,
+            notice: None,
         };
         assert_eq!(monitoring_action(on), Some("Pause clipboard"));
         assert_eq!(monitoring_action(off), Some("Resume clipboard"));
@@ -765,6 +807,33 @@ mod tests {
             monitoring_notice(none),
             Some("Clipboard monitoring unavailable")
         );
+    }
+
+    #[test]
+    fn the_desktops_history_says_why_it_is_not_shown_and_offers_what_helps() {
+        let with = |notice| ClipboardMonitoring {
+            supported: true,
+            enabled: true,
+            notice: Some(notice),
+        };
+        let shown = with(HistoryNotice::DesktopHistory);
+        assert_eq!(monitoring_action(shown), None, "nothing to pause");
+        assert_eq!(monitoring_notice(shown), None);
+        assert_eq!(ask_again_action(shown), None);
+
+        let refused = with(HistoryNotice::NotShared);
+        assert_eq!(ask_again_action(refused), Some("Ask again"));
+        assert!(monitoring_notice(refused).is_some_and(|line| line.contains("Ask again")));
+        assert_eq!(monitoring_action(refused), Some("Pause clipboard"));
+
+        let off = with(HistoryNotice::TurnedOff);
+        assert!(monitoring_notice(off).is_some_and(|line| line.contains("Settings")));
+        assert_eq!(ask_again_action(off), None);
+
+        let locked = with(HistoryNotice::Locked);
+        assert!(monitoring_notice(locked).is_some_and(|line| line.contains("locked")));
+        assert_eq!(monitoring_action(locked), None);
+        assert_eq!(ask_again_action(locked), None);
     }
 
     #[test]

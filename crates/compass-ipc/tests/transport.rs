@@ -109,10 +109,13 @@ async fn echo_handler(request: Request) -> Response {
                 pinned: false,
             },
         },
-        Request::ClipboardMonitoring { .. } => Response::ClipboardMonitoring {
-            supported: false,
-            enabled: false,
-        },
+        Request::ClipboardMonitoring { .. } | Request::ClipboardAskAgain => {
+            Response::ClipboardMonitoring {
+                supported: false,
+                enabled: false,
+                notice: None,
+            }
+        }
         Request::ClipboardSetKeywords { .. }
         | Request::ClipboardRemoveAll
         | Request::RootItemEdit { .. } => Response::Ack,

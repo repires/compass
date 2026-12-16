@@ -39,15 +39,85 @@ pub struct HistoryItem {
     /// The service's id; the key for every other call, and for Compass's
     /// pin and keyword table.
     pub id: u64,
-    /// What the entry is (for example `text`, `image`, `files`).
+    /// What the entry is. Version 1 of the service sends `text` or `url`
+    /// only; anything else is from a newer service and is for the caller to
+    /// leave out ([`HistoryItem::kind`]).
     pub kind: String,
-    /// When it was copied, as the service reports it.
+    /// When it was copied, in seconds since the Unix epoch.
     pub copied_at: i64,
     /// At most [`MAX_PREVIEW_BYTES`] of it.
     pub preview: String,
     /// Further per-item data the service chose to add.
     pub extras: HashMap<String, OwnedValue>,
 }
+
+/// What an entry is, of the kinds this client understands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ItemKind {
+    /// Text.
+    Text,
+    /// Text that is a URL.
+    Url,
+}
+
+impl HistoryItem {
+    /// An entry as `List` would return it, for fakes and tests.
+    #[must_use]
+    pub fn new(
+        id: u64,
+        kind: impl Into<String>,
+        copied_at: i64,
+        preview: impl Into<String>,
+        extras: HashMap<String, OwnedValue>,
+    ) -> Self {
+        Self {
+            id,
+            kind: kind.into(),
+            copied_at,
+            preview: preview.into(),
+            extras,
+        }
+    }
+
+    /// The entry's kind, or `None` for one this client does not know (the
+    /// service sends `text` and `url`; images and files are not served).
+    #[must_use]
+    pub fn kind(&self) -> Option<ItemKind> {
+        match self.kind.as_str() {
+            "text" => Some(ItemKind::Text),
+            "url" => Some(ItemKind::Url),
+            _ => None,
+        }
+    }
+
+    /// The `mime-type` extra: the type the entry was copied as.
+    #[must_use]
+    pub fn mime_type(&self) -> Option<&str> {
+        self.extras
+            .get("mime-type")
+            .and_then(|value| <&str>::try_from(value).ok())
+    }
+
+    /// The `size` extra: the whole entry's length in bytes.
+    #[must_use]
+    pub fn size(&self) -> Option<u64> {
+        self.extras
+            .get("size")
+            .and_then(|value| u64::try_from(value).ok())
+    }
+
+    /// The whole entry, when the preview already is all of it, so it need
+    /// not be fetched with [`TunaHistory::get`].
+    #[must_use]
+    pub fn complete_preview(&self) -> Option<&str> {
+        let size = usize::try_from(self.size()?).ok()?;
+        (size == self.preview.len()).then_some(self.preview.as_str())
+    }
+}
+
+/// The type [`TunaHistory::get`] asks for an entry's text in; the service
+/// offers every entry as UTF-8 text.
+pub const TEXT_MIME: &str = "text/plain;charset=utf-8";
 
 /// Why a call failed, in the terms the fallback logic needs.
 #[derive(Debug, thiserror::Error)]

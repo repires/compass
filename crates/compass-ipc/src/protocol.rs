@@ -114,8 +114,10 @@ use serde::{Deserialize, Serialize};
 /// [`Request::BrowserFocusWait`], [`Response::BrowserFocus`]); version 29,
 /// the default coding agent ([`Request::DefaultAgent`],
 /// [`Request::RunAgent`], [`Response::DefaultAgent`],
-/// [`Response::AgentConsentNeeded`]).
-pub const PROTOCOL_VERSION: u16 = 29;
+/// [`Response::AgentConsentNeeded`]); version 30, why the desktop's own
+/// clipboard history is not shown, and asking for it again
+/// ([`Response::ClipboardMonitoring`]'s `notice`, [`Request::ClipboardAskAgain`]).
+pub const PROTOCOL_VERSION: u16 = 30;
 
 /// How long the engine holds an [`Request::ExtensionView`] open waiting for a
 /// change before it answers with the version it has.
@@ -1126,6 +1128,11 @@ pub enum Request {
     /// How clipboard history is capturing and storing copies, and why not
     /// when it is not. Answered with [`Response::ClipboardStatus`]. (v26.)
     ClipboardStatus,
+    /// Ask the desktop again for its clipboard history after it refused or
+    /// was turned off: the refusal is forgotten and the desktop asked once
+    /// more, which shows its access prompt where it has one. Answered with
+    /// [`Response::ClipboardMonitoring`] as it stands afterwards. (v30.)
+    ClipboardAskAgain,
     /// A browser's native messaging host reports the tabs it can see. An
     /// empty list means the browser disconnected. Answered with [`Response::Ack`]. (v28.)
     BrowserTabs {
@@ -1608,6 +1615,9 @@ pub enum Response {
         supported: bool,
         /// Whether it is recording them.
         enabled: bool,
+        /// Why the desktop's own history is not what the view shows, or
+        /// that it is. `None` where Compass keeps the history itself. (v30.)
+        notice: Option<ClipboardNotice>,
     },
     /// Answer to [`Request::ListCommands`]. (v17.)
     Commands {
@@ -1844,6 +1854,25 @@ pub enum ClipboardBackend {
     /// copies itself while this is the backend; the shell's history is the
     /// only one, and its privacy rules apply.
     Tuna,
+}
+
+/// What the clipboard view says about a desktop that keeps its own
+/// clipboard history (Tuna Desktop's `org.tuna.Shell.ClipboardHistory1`).
+/// (v30.)
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ClipboardNotice {
+    /// The desktop's history is the one shown. Compass records nothing and
+    /// cannot pause it.
+    DesktopHistory,
+    /// The desktop has not let Compass read its history, so Compass shows
+    /// its own. [`Request::ClipboardAskAgain`] asks once more.
+    NotAllowed,
+    /// The desktop's history is turned off in its settings, so Compass
+    /// shows its own.
+    Disabled,
+    /// The desktop's history is the one shown, but it is hidden while the
+    /// screen is locked.
+    Locked,
 }
 
 /// The state of the history database in the running engine. (v26.)

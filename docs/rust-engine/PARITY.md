@@ -3997,6 +3997,38 @@ reports it and offers a way out (#322, phase 3):
 `no_key_is_made_while_the_keyring_is_locked`, `only_a_keyring_that_may_yet_answer_is_waited_for`,
 `a_read_only_open_reads_without_creating_or_writing`.)
 
+### Tuna Desktop's clipboard history (#480) — a Compass addition, with no C++ counterpart
+
+Upstream Vicinae always keeps its own history. On Tuna Desktop the shell keeps one and serves it as
+`org.tuna.Shell.ClipboardHistory1` (tuna-desktop#1806); Compass uses it instead of its own where it
+can, so nothing is recorded twice:
+
+- Which history is shown is decided by probing for the service, never by the desktop's name, with
+  #481's `compass_platform_linux::tuna::Selection`: the name has an owner, `Enabled` is true and
+  `List(0, 1)` is not refused. `clipboard.backend` (`automatic`, `desktop`, `compass`) can rule the
+  desktop's history out; `compass` never asks the desktop, so no prompt appears. Off Tuna nothing
+  owns the name and Compass keeps its own history, as before.
+- While Tuna's history is shown, Compass's own watcher (the GNOME Shell extension's signal, or
+  data-control) is not running, and it does not start until the first decision is made. Tuna's
+  rules apply alone: nothing sensitive, nothing while locked.
+- The view lists, searches (fuzzy, over the previews the service sends), shows, copies, pastes
+  (`Paste` with the terminals' ids for Ctrl+Shift+V) and removes Tuna's entries. Version 1 of the
+  service serves `text` and `url` only; any other kind is left out. Pins and keywords are not kept
+  for Tuna's entries yet, and the detail pane has no MD5 for them.
+- Refusals are said in the view (IPC v30, `ClipboardMonitoring`'s `notice`): `NotAllowed` explains
+  and offers "Ask again" (`ClipboardAskAgain`), which forgets the session's refusal and asks once
+  more, showing Tuna's prompt; `Disabled` points to Settings; `Locked` keeps Tuna's history and says
+  it is hidden while the screen is locked. A refusal holds for the session until the person asks
+  again, `Enabled` changes or the setting changes.
+
+(`a_granted_history_is_the_one_shown_and_compass_stops_recording`,
+`not_allowed_explains_falls_back_and_asking_again_takes_the_grant`,
+`disabled_points_to_settings_and_turning_it_on_brings_it_back`, `locked_keeps_tuna_and_says_so`,
+`not_found_and_too_busy_change_nothing_but_are_said_plainly`,
+`without_the_service_compass_keeps_its_own_history`, `choosing_compass_never_asks_the_desktop`, each
+against a fake `ClipboardHistory1` on a private bus; `each_outcome_chooses_a_backend_and_a_notice`,
+`the_desktops_history_says_why_it_is_not_shown_and_offers_what_helps`.)
+
 ### Extension Store and Raycast Store — what the port does not have yet
 
 Both stores run end to end (IPC v14: `StoreBrowse`, `StoreExtension`, `StoreInstall`,

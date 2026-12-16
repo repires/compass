@@ -396,6 +396,7 @@ sidebar page, so a control is audited without anyone naming it.
 | Applications › Record(Item("applications:files")) | changes Settings | `every_control_in_the_settings_view_does_something` |
 | Applications › Record(Item("applications:firefox")) | changes Settings | `every_control_in_the_settings_view_does_something` |
 | Applications › Record(Item("applications:terminal")) | changes Settings | `every_control_in_the_settings_view_does_something` |
+| Commands › Changed("clipboard.backend", String("automatic")) | changes Settings; calls engine.settings_set | `every_control_in_the_settings_view_does_something` |
 | Commands › Changed("providers.clipboard.preferences.eraseOnStartup", Bool(true)) | changes Settings; calls engine.settings_set | `every_control_in_the_settings_view_does_something` |
 | Commands › Changed("providers.clipboard.preferences.evictionThreshold", String("never")) | changes Settings; calls engine.settings_set | `every_control_in_the_settings_view_does_something` |
 | Commands › Changed("providers.clipboard.preferences.ignorePasswords", Bool(false)) | changes Settings; calls engine.settings_set | `every_control_in_the_settings_view_does_something` |
