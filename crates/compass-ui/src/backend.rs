@@ -1318,6 +1318,11 @@ pub trait ClipboardBackend: std::fmt::Debug + Send + Sync {
         let _ = enabled;
         Box::pin(async { Err(CLIPBOARD_NEEDS_ENGINE.to_owned()) })
     }
+
+    /// Asks the desktop again for its own clipboard history.
+    fn clipboard_ask_again(&self) -> BackendFuture<'_, ClipboardMonitoring> {
+        Box::pin(async { Err(CLIPBOARD_NEEDS_ENGINE.to_owned()) })
+    }
 }
 
 const CLIPBOARD_NEEDS_ENGINE: &str = "Clipboard history needs the Compass engine";
@@ -1343,14 +1348,7 @@ pub struct ClipboardDetail {
     pub keywords: String,
 }
 
-/// Whether copies are being recorded.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ClipboardMonitoring {
-    /// Whether the engine can record copies on this desktop at all.
-    pub supported: bool,
-    /// Whether it is recording them.
-    pub enabled: bool,
-}
+pub use crate::clipboard_page::{ClipboardMonitoring, HistoryNotice};
 
 /// One item of a local storage namespace.
 #[derive(Debug, Clone, PartialEq, Eq)]

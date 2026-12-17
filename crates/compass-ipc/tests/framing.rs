@@ -497,6 +497,7 @@ fn all_requests() -> Vec<Request> {
             hold: false,
         },
         Request::ClipboardStatus,
+        Request::ClipboardAskAgain,
         Request::BrowserTabs {
             browser_id: "org.mozilla.firefox".into(),
             tabs: vec![compass_ipc::BrowserTab {
@@ -1091,6 +1092,12 @@ fn all_responses() -> Vec<Response> {
         Response::ClipboardMonitoring {
             supported: true,
             enabled: false,
+            notice: None,
+        },
+        Response::ClipboardMonitoring {
+            supported: true,
+            enabled: true,
+            notice: Some(compass_ipc::ClipboardNotice::NotAllowed),
         },
         Response::Fonts {
             fonts: vec![compass_ipc::FontEntry {
@@ -1323,6 +1330,7 @@ fn request_variants_are_exhaustive() {
             | Request::LauncherShortcut { .. }
             | Request::LoginStart { .. }
             | Request::ClipboardStatus
+            | Request::ClipboardAskAgain
             | Request::BrowserTabs { .. }
             | Request::BrowserFocusWait { .. }
             | Request::DefaultAgent
